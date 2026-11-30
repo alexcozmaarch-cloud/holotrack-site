@@ -211,7 +211,7 @@ if (live) fetch(`${SB}/storage/v1/object/public/social/latest/receipts.json`, { 
   const rows = keys.map((kk, wi) => { const [w, lst] = kk.split("|"), x = Wall.find(v => keyOf(v) === kk) || {}, ps = Pall.filter(p => keyOf(p) === kk).sort((a, b) => a.rank - b.rank), isOpen = ps.some(p => p.status === "open");
     const lab = ps[0] && ps[0].list_label ? { label: ps[0].list_label.toUpperCase(), tested: lst === "k1" } : method(w);
     return `<details class="wk"${wi === 0 ? " open" : ""}><summary>
-      <span class="t">${lst === "combo_m" ? "The Combined ten" : "Top 10"} of ${fmt(w)}<span class="pill ${isOpen ? "open" : "done"}">${isOpen ? `DAY ${x.days ?? ps[0].days} OF 30` : "JUDGED"}</span><span class="pill" style="color:${lab.tested ? "var(--up)" : "#93a7c2"}">${lab.label}</span></span>
+      <span class="t">${lst === "combo_m" ? "The Blend ten" : "Top 10"} of ${fmt(w)}<span class="pill ${isOpen ? "open" : "done"}">${isOpen ? `DAY ${x.days ?? ps[0].days} OF 30` : "JUDGED"}</span><span class="pill" style="color:${lab.tested ? "var(--up)" : "#93a7c2"}">${lab.label}</span></span>
       <span class="s">${x.n ? `${x.beat} of ${x.n} ${isOpen ? "ahead so far" : "beat the market"} · typical card ${pct(x.typical_pct)}` : ""}</span>
       <span class="v ${tone(x.vs_typical)}">${pts(x.vs_typical)}<small>pts vs typical</small></span></summary>
       ${ps.map(p => { const L = (p.images && p.images.length ? p.images : p.image ? [p.image] : []);
