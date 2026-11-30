@@ -191,7 +191,9 @@ function weekChart(W) {   // each week's Top 10 (median pick) against the typica
 }
 if (live) fetch(`${SB}/storage/v1/object/public/social/latest/receipts.json`, { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(j => {
   if (!j) return;
-  const P = j.picks || [], W = j.weeks || [], st = j.stats || {}, body = document.getElementById("rc-body");
+  // (30 Nov) a Sunday can carry two lists: the model of the week, and once a month the Combined ten ("tracked live · not a pick",
+  // shown on its own row, never in the headline numbers or the chart)
+  const Pall = j.picks || [], Wall = j.weeks || [], isPick = x => x.pick !== false, P = Pall.filter(isPick), W = Wall.filter(isPick), st = j.stats || {}, body = document.getElementById("rc-body");
   if (!P.length) { if (j.next_public) body.innerHTML = `<div class="rc-empty">The first receipts appear on ${fmt(j.next_public)}, two weeks after the first Top 10 went out.</div>`; return; }
   const judged = st.scored || 0, open = P.filter(p => p.status === "open" && p.vs_typical != null);
   const so = open.length ? Math.round(100 * open.filter(p => p.vs_typical > 0).length / open.length) : null;
@@ -205,10 +207,11 @@ if (live) fetch(`${SB}/storage/v1/object/public/social/latest/receipts.json`, { 
       <div class="sb-k"><b>${P.length}</b><span>picks on the board</span></div></div>`;
   const note = `<p class="sb-note">A pick <b>beats the market</b> when, 30 days after the post, it did better than the typical card over the same days${judged ? "" : ". Until then it shows how it is doing so far"}.</p>`;
   const chart = W.length ? `<div class="sb-chart"><h3>Each week's Top 10 against the typical card</h3><p>Coloured bar: the Top 10's median pick, green when it is ahead. Grey: the typical card over the same days.</p>${weekChart(W)}</div>` : "";
-  const weeks = [...new Set(P.map(p => p.week))];
-  const rows = weeks.map((w, wi) => { const x = W.find(v => v.week === w) || {}, ps = P.filter(p => p.week === w).sort((a, b) => a.rank - b.rank), isOpen = ps.some(p => p.status === "open");
+  const keyOf = p => p.week + "|" + (p.list || ""), keys = [...new Set(Pall.map(keyOf))];
+  const rows = keys.map((kk, wi) => { const [w, lst] = kk.split("|"), x = Wall.find(v => keyOf(v) === kk) || {}, ps = Pall.filter(p => keyOf(p) === kk).sort((a, b) => a.rank - b.rank), isOpen = ps.some(p => p.status === "open");
+    const lab = ps[0] && ps[0].list_label ? { label: ps[0].list_label.toUpperCase(), tested: lst === "k1" } : method(w);
     return `<details class="wk"${wi === 0 ? " open" : ""}><summary>
-      <span class="t">Top 10 of ${fmt(w)}<span class="pill ${isOpen ? "open" : "done"}">${isOpen ? `DAY ${x.days ?? ps[0].days} OF 30` : "JUDGED"}</span><span class="pill" style="color:${method(w).tested ? "var(--up)" : "#93a7c2"}">${method(w).label}</span></span>
+      <span class="t">${lst === "combo_m" ? "The Combined ten" : "Top 10"} of ${fmt(w)}<span class="pill ${isOpen ? "open" : "done"}">${isOpen ? `DAY ${x.days ?? ps[0].days} OF 30` : "JUDGED"}</span><span class="pill" style="color:${lab.tested ? "var(--up)" : "#93a7c2"}">${lab.label}</span></span>
       <span class="s">${x.n ? `${x.beat} of ${x.n} ${isOpen ? "ahead so far" : "beat the market"} · typical card ${pct(x.typical_pct)}` : ""}</span>
       <span class="v ${tone(x.vs_typical)}">${pts(x.vs_typical)}<small>pts vs typical</small></span></summary>
       ${ps.map(p => { const L = (p.images && p.images.length ? p.images : p.image ? [p.image] : []);
