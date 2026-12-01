@@ -196,7 +196,7 @@ async function collection() {
       <svg class="ring" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="26" fill="none" stroke="var(--gr-2)" stroke-width="1.5" stroke-dasharray="2 4"/></svg>
       <p>Your cards appear here with their fingerprints.</p></div>`; return;
   }
-  await loadWeekly(rows.map(r => r.card_id)).catch(() => {});
+  await Promise.all([loadWeekly(rows.map(r => r.card_id)).catch(() => {}), loadCollectionModels()]);
   if (FP.tab !== "collection") return;
   FP.cgroup = FP.cgroup || "card";
   const grp = `<div class="segc" role="group"><button data-cg="card" aria-selected="${FP.cgroup === "card"}">By card</button><button data-cg="set" aria-selected="${FP.cgroup === "set"}">By set</button></div>`;
@@ -204,7 +204,7 @@ async function collection() {
   $("view").innerHTML = head() + `<h1>Collection</h1><p class="sub">${n.toLocaleString("en-US")} cards · market ${chf(tot)}</p>${totalLineBox(rows)}${grp}
     <div class="list">${rows.map(r => `<button class="crow" data-id="${esc(r.card_id)}">
       <span class="mini">${miniSvg(r)}</span>
-      <span class="cm"><b>${esc(r.name)}${r.qty > 1 ? ` <span style="color:var(--muted);font-weight:500">×${r.qty}</span>` : ""}</b>
+      <span class="cm"><b>${esc(r.name)}${r.qty > 1 ? ` <span style="color:var(--muted);font-weight:500">×${r.qty}</span>` : ""}${cdots(r.card_id)}</b>
         <span>${esc(r.set_name || r.set_id)} · ${esc(RARW[r.look] || LOOK[r.look] || r.look)} · ${esc(r.num)}${r.official_count && /^\d+$/.test(r.num) ? "/" + r.official_count : ""}</span>${rowValue(r)}</span>
       <svg class="chev" viewBox="0 0 8 14" aria-hidden="true"><path d="M1 1l6 6-6 6"/></svg></button>`).join("")}</div>
     <p class="foot">Small fingerprints breathe at each card's own trading pace, half as deep as on the card.</p>
@@ -693,7 +693,7 @@ async function card(id) {
     <h1 class="cardt">${esc(h.name)}</h1><p class="sub csub"><a class="setl" href="#set/${encodeURIComponent(h.set_id)}">${esc(h.set_name || h.set_id)}</a> · ${esc(RARW[h.look] || LOOK[h.look] || h.look)} · ${esc(h.num)}${h.official_count && /^\d+$/.test(h.num) ? "/" + h.official_count : ""}</p>${C.nick ? `<p class="nick">Known to collectors as <b>${esc(C.nick.nickname)}</b></p>` : ""}
     <div class="segc" role="tablist"><button role="tab" data-p="today" aria-selected="true">Today</button>${h.segment === "low" ? "" : `<button role="tab" data-p="why" aria-selected="false">Why</button>`}<button role="tab" data-p="hist" aria-selected="false">History</button></div>
     <div id="p-today">${headerBox(h)}<div class="box flowbox">${flowSvg(C, T)}<p class="hint">Tap a string or a name, or pick from the list below</p></div>
-    ${plist(C, T)}</div><div id="p-why" hidden>${h.segment === "low" ? "" : whyPane(C)}</div><div id="p-hist" hidden></div>`;
+    ${plist(C, T)}<div id="cModels"></div></div><div id="p-why" hidden>${h.segment === "low" ? "" : whyPane(C)}</div><div id="p-hist" hidden></div>`;
   document.querySelectorAll(".segc [data-p]").forEach(b => b.onclick = async () => {
     const t = b.dataset.p;
     document.querySelectorAll(".segc [data-p]").forEach(x => x.setAttribute("aria-selected", x === b));
@@ -706,7 +706,45 @@ async function card(id) {
   document.querySelectorAll(".pr").forEach(b => b.onclick = () => sheet(+b.dataset.n));
   { const fsvg = document.querySelector("svg.flow"); if (fsvg) flowWire(fsvg); }
   document.querySelectorAll(".more").forEach(b => b.onclick = () => { b.previousElementSibling.hidden = false; b.remove(); });
+  modelsBox(C);
 }
+/* ---------- card → Today: Models on this card (30 Nov, inbox M12) ----------
+   Every model whose latest run flagged this card (fp_card_models): In use → On trial → Watching, then by reading date;
+   Didn't hold behind a closed line, greyed; Retired / Baseline never. A caution model's sentence only once In use.
+   Dots: family colours, except Fair price = a hollow ink ring (orange stays for counted / above fair here). */
+const MFAM = { "Fair price": null, Price: "#2563EB", Sales: "#0891B2", Structure: "#7C3AED", Zones: "#16A34A", Value: "#D97706", Talk: "#DB2777",
+  Supply: "#65A30D", Sealed: "#92400E", Combined: "#0F766E", Events: "#E11D48", Controls: "#A1A1AA" };
+const HT_MODELS = "https://alexcozmaarch-cloud.github.io/holotrack-v2/#/models/";
+const mdot = f => MFAM[f] === null ? `<span class="mdt ring"></span>` : `<span class="mdt" style="background:${MFAM[f] || "#A1A1AA"}"></span>`;
+async function loadCardModels(id) {
+  if (PREVIEW) { const P = await fetch("preview.json").then(r => r.json()); return (P.models || {})[id] || []; }
+  const { data, error } = await sb.rpc("fp_card_models", { p_card: id }); if (error) throw error; return data || [];
+}
+async function modelsBox(C) {
+  const el = $("cModels"); if (!el) return;
+  let L = []; try { L = await loadCardModels(C.h.card_id || C.id); } catch (e) { L = null; }
+  if (!el.isConnected) return;
+  if (L === null) { el.innerHTML = ""; return; }
+  const day = d => new Date(d + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  const row = (m, off) => `<a class="pr mr${off ? " off" : ""}" href="${HT_MODELS}${encodeURIComponent(m.code)}?card=${encodeURIComponent(C.h.card_id || C.id)}" target="_blank" rel="noopener">
+      <span class="mc"><span class="mtop">${mdot(m.family)}<span><b>${esc(m.code)}</b> · ${esc(m.brand ? m.brand + " · " + m.name : m.name)}</span></span><small>${esc(m.status)}${m.direction === "caution" ? " · caution" : ""}${off ? " · didn't hold" : ""}</small></span>
+      <span class="pv m">${m.reading && m.reading.toLowerCase() !== String(m.name || "").toLowerCase() ? `<span class="mrd">${esc(m.reading)}</span>` : ""}<span class="nw">read ${esc(day(m.read_on))}</span></span></a>`;
+  const live = L.filter(m => m.status !== "Didn't hold"), dh = L.filter(m => m.status === "Didn't hold");
+  const cau = live.find(m => m.caution);
+  el.innerHTML = `<div class="box plist mbox"><div class="pg"><div class="pgh">Models on this card · ${live.length}</div>
+      ${cau ? `<p class="mcau">${esc(cau.caution)}</p>` : ""}
+      ${live.length ? live.map(m => row(m)).join("") : `<p class="mempty">No model flagged this card this week. <a href="${HT_MODELS.replace(/\/$/, "")}" target="_blank" rel="noopener">Models</a></p>`}
+      ${dh.length ? `<div class="fold" hidden>${dh.map(m => row(m, true)).join("")}</div><button class="more">Didn't hold · ${dh.length}</button>` : ""}</div></div>`;
+  el.querySelectorAll(".more").forEach(b => b.onclick = () => { b.previousElementSibling.hidden = false; b.remove(); });
+}
+async function loadCollectionModels() {
+  if (FP.cmods) return FP.cmods;
+  let L = [];
+  try { L = PREVIEW ? (await fetch("preview.json").then(r => r.json())).collectionModels || [] : ((await sb.rpc("fp_collection_models")).data || []); } catch (e) { L = []; }
+  const by = {}; L.forEach(r => (by[r.card_id] = by[r.card_id] || []).push(r));
+  return FP.cmods = by;
+}
+const cdots = id => { const L = (FP.cmods || {})[id] || []; return L.length ? `<span class="cdots" title="${esc(L.map(m => m.code).join(" · "))}">${L.slice(0, 3).map(m => mdot(m.family)).join("")}${L.length > 3 ? `<small>+${L.length - 3}</small>` : ""}</span>` : ""; };
 /* ---------- Compare (spec §5) ---------- */
 function cropW(w, weeks) { if (!w || !w.weeks) return w; const k = Math.max(0, w.weeks.length - weeks); return { weeks: w.weeks.slice(k), market_chf: w.market_chf.slice(k), fair_chf: (w.fair_chf || []).slice(k), sales: (w.sales || []).slice(k) }; }
 function miniOf(id, name, weeks) {
