@@ -250,9 +250,11 @@ async function texts() {
 }
 const pct = (k, d = 0) => { const v = (Math.exp(k) - 1) * 100; return (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(d) + " %"; };
 function besideText(n, b, h) {
-  if (n === 21 && b && b.detail) return `${pct(b.detail.k4)} in 4 weeks · ${pct(b.detail.k8)} in 8 · ${pct(b.detail.k26)} in 26`;   // rows keep each part on one line (.pv span)
-  if (n === 22 && b && b.value != null) return `${Math.round(b.value * 100)} % below its 52-week high`;
-  if (n === 23 && b && b.value != null) return `${pct(Math.log(1 + b.value))} against its 12-month average`;
+  // (1 Dec, lab) P21–P23 read the spliced weekly line; the list says which week the number runs to
+  const wk = b && b.detail && b.detail.week ? ` · to the week of ${new Date(b.detail.week + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" })}` : "";
+  if (n === 21 && b && b.detail) return `${pct(b.detail.k4)} in 4 weeks · ${pct(b.detail.k8)} in 8 · ${pct(b.detail.k26)} in 26${wk}`;   // rows keep each part on one line (.pv span)
+  if (n === 22 && b && b.value != null) return `${Math.round(b.value * 100)} % below its 52-week high${wk}`;
+  if (n === 23 && b && b.value != null) return `${pct(Math.log(1 + b.value))} against its 12-month average${wk}`;
   if (n === 24 && h.l != null && h.segment !== "low") { const g = gap(h.l); return `${g.txt} ${h.l > 0 ? "above" : "below"} fair`; }
   if (n === 25 && h.market_chf) return chf(h.market_chf);
   if (n === 26 && h.sales_4w != null) { const w = h.sales_4w / 4; return w < 0.75 ? `${h.sales_4w} sales in 4 weeks` : `about ${Math.round(w)} sale${Math.round(w) === 1 ? "" : "s"} a week`; }
