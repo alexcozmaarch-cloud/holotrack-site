@@ -241,6 +241,7 @@ async function loadCard(id) {
     q(sb.from("fp_card_parts").select("n,name,family,contribution,raw,no_effect").eq("card_id", id)),
     q(sb.from("fp_card_beside").select("n,name,value,raw,flag,detail").eq("card_id", id)),
     q(sb.from("fp_nicknames").select("nickname,source_name,source_url").eq("card_id", id)).catch(() => [])]);   // (26 Nov) curated nicknames
+  if (h) h.p11 = await q(sb.from("card_p11").select("pct,to_day").eq("card_id", id)).then(r => r[0] || null).catch(() => null);   // (2 Dec) P11 fact
   return h && { h, parts, beside, nick: (nick || [])[0] || null };
 }
 async function texts() {
@@ -269,20 +270,24 @@ function bar(h) {
     ${m ? `<div class="mkt ${above ? "above" : ""} ${out ? (m > h.band80_hi ? "out r" : "out l") : ""}" style="left:${X(m)}%"></div>` : ""}</div>
     <div class="bl"><span>80 %: ${Math.round(h.band80_lo).toLocaleString("en-US")}–${Math.round(h.band80_hi).toLocaleString("en-US")}</span><span>middle half: ${Math.round(h.band50_lo).toLocaleString("en-US")}–${Math.round(h.band50_hi).toLocaleString("en-US")}</span></div>`;
 }
+// (2 Dec, Alex "add the line yes") P11 playability: a grey context line, a fact and not a model — never in formula D, never
+// orange, no arrow or rank. card_p11 is allow-list read; SHOW_PLAYABILITY_PUBLIC stays false until Limitless agrees in writing.
+const SHOW_PLAYABILITY_PUBLIC = false;
+const p11Line = h => h.p11 && h.p11.pct >= 1 ? `<p class="ctx p11">In ${Math.round(h.p11.pct)} % of top online decks (last 3 months) <small>Limitless · to ${new Date(String(h.p11.to_day).slice(0, 10) + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</small></p>` : "";
 function headerBox(h) {
   if (h.segment === "low") {
     const ok = h.context_median_chf && h.context_n >= 5;
     return `<div class="box"><div class="hd"><div class="mk"><small>Market</small><b>${chf(h.market_chf)}</b></div>
       ${ok ? `<div class="fr"><small>Similar cards in this set</small><b>${chf(h.context_median_chf)}</b></div>` : ""}</div>
       <p class="ctx">${ok ? `median of ${h.context_n} ${esc(h.context_label || "similar cards")}, this card left out. ` : ""}Context, not a fair price: low-tier cards have none yet.</p>
-      <div class="facts">${h.sales_4w != null ? `<span><b>${h.sales_4w}</b> sales in 4 weeks</span>` : ""}${h.character ? `<a class="setl" href="#char/${encodeURIComponent(h.character)}">${h.character_cards ? `<b>${h.character_cards}</b> ` : ""}${esc(h.character)} cards</a>` : ""}</div></div>`;
+      <div class="facts">${h.sales_4w != null ? `<span><b>${h.sales_4w}</b> sales in 4 weeks</span>` : ""}${h.character ? `<a class="setl" href="#char/${encodeURIComponent(h.character)}">${h.character_cards ? `<b>${h.character_cards}</b> ` : ""}${esc(h.character)} cards</a>` : ""}</div>${p11Line(h)}</div>`;
   }
   const g = gap(h.l);
   return `<div class="box"><div class="hd"><div class="mk"><small>Market</small><b>${chf(h.market_chf)}</b></div>
     <div class="fr"><small>Fair price</small>${h.held ? `<b style="font-size:15px;color:var(--muted)">Fair price under review</b>` : `<b>${chf(h.fair_chf)}</b>${g ? `<em class="${g.cls}">${g.txt}</em>` : ""}`}</div></div>
     ${h.held ? "" : bar(h)}
     <div class="facts">${h.sales_4w != null ? `<span><b>${h.sales_4w}</b> sales in 4 weeks</span>` : ""}${h.character && h.character_cards ? `<a class="setl" href="#char/${encodeURIComponent(h.character)}"><b>${h.character_cards}</b> ${esc(h.character)} cards</a>` : h.character ? `<a class="setl" href="#char/${encodeURIComponent(h.character)}">${esc(h.character)} cards</a>` : ""}</div>
-    <p class="src">TCGplayer market price, ${esc(h.day)} · fair price: HoloTrack's model, weekly refit</p></div>`;
+    ${p11Line(h)}<p class="src">TCGplayer market price, ${esc(h.day)} · fair price: HoloTrack's model, weekly refit</p></div>`;
 }
 function plist(C, T) {                                  // (27 Nov) groups follow the flow's statuses, as the prototype's list
   const h = C.h, parts = Object.fromEntries(C.parts.map(p => [p.n, p])), bes = Object.fromEntries(C.beside.map(b => [b.n, b]));
