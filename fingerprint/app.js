@@ -242,6 +242,7 @@ async function loadCard(id) {
     q(sb.from("fp_card_beside").select("n,name,value,raw,flag,detail").eq("card_id", id)),
     q(sb.from("fp_nicknames").select("nickname,source_name,source_url").eq("card_id", id)).catch(() => [])]);   // (26 Nov) curated nicknames
   if (h) h.p11 = await q(sb.from("card_p11").select("pct,to_day").eq("card_id", id)).then(r => r[0] || null).catch(() => null);   // (2 Dec) P11 fact
+  if (h && h.set_id) h.set_rel = await q(sb.from("fp_set_header").select("release_date").eq("set_id", h.set_id)).then(r => r[0] || null).catch(() => null);   // (3 Dec) X-AGE line
   return h && { h, parts, beside, nick: (nick || [])[0] || null };
 }
 async function texts() {
@@ -273,6 +274,9 @@ function bar(h) {
 // (2 Dec, Alex "add the line yes") P11 playability: a grey context line, a fact and not a model — never in formula D, never
 // orange, no arrow or rank. card_p11 is allow-list read; SHOW_PLAYABILITY_PUBLIC stays false until Limitless agrees in writing.
 const SHOW_PLAYABILITY_PUBLIC = false;
+// (3 Dec, lab ruling 1 Dec, X-AGE) grey line for cards whose English set came out less than 6 months ago; no prediction for the card
+const xageLine = h => { const r = h.set_rel, d = r && r.release_date ? (Date.now() - new Date(String(r.release_date).slice(0, 10) + "T12:00:00").getTime()) / 864e5 : null;
+  return d != null && d >= 0 && d < 182.6 && (!r.lang || r.lang === "en") ? `<p class="ctx p11 xage">Sets in their first 6 months have usually trailed older sets.</p>` : ""; };
 const p11Line = h => h.p11 && h.p11.pct >= 1 ? `<p class="ctx p11">In ${Math.round(h.p11.pct)} % of top online decks (last 3 months) <small>Limitless · to ${new Date(String(h.p11.to_day).slice(0, 10) + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</small></p>` : "";
 function headerBox(h) {
   if (h.segment === "low") {
@@ -280,14 +284,14 @@ function headerBox(h) {
     return `<div class="box"><div class="hd"><div class="mk"><small>Market</small><b>${chf(h.market_chf)}</b></div>
       ${ok ? `<div class="fr"><small>Similar cards in this set</small><b>${chf(h.context_median_chf)}</b></div>` : ""}</div>
       <p class="ctx">${ok ? `median of ${h.context_n} ${esc(h.context_label || "similar cards")}, this card left out. ` : ""}Context, not a fair price: low-tier cards have none yet.</p>
-      <div class="facts">${h.sales_4w != null ? `<span><b>${h.sales_4w}</b> sales in 4 weeks</span>` : ""}${h.character ? `<a class="setl" href="#char/${encodeURIComponent(h.character)}">${h.character_cards ? `<b>${h.character_cards}</b> ` : ""}${esc(h.character)} cards</a>` : ""}</div>${p11Line(h)}</div>`;
+      <div class="facts">${h.sales_4w != null ? `<span><b>${h.sales_4w}</b> sales in 4 weeks</span>` : ""}${h.character ? `<a class="setl" href="#char/${encodeURIComponent(h.character)}">${h.character_cards ? `<b>${h.character_cards}</b> ` : ""}${esc(h.character)} cards</a>` : ""}</div>${p11Line(h)}${xageLine(h)}</div>`;
   }
   const g = gap(h.l);
   return `<div class="box"><div class="hd"><div class="mk"><small>Market</small><b>${chf(h.market_chf)}</b></div>
     <div class="fr"><small>Fair price</small>${h.held ? `<b style="font-size:15px;color:var(--muted)">Fair price under review</b>` : `<b>${chf(h.fair_chf)}</b>${g ? `<em class="${g.cls}">${g.txt}</em>` : ""}`}</div></div>
     ${h.held ? "" : bar(h)}
     <div class="facts">${h.sales_4w != null ? `<span><b>${h.sales_4w}</b> sales in 4 weeks</span>` : ""}${h.character && h.character_cards ? `<a class="setl" href="#char/${encodeURIComponent(h.character)}"><b>${h.character_cards}</b> ${esc(h.character)} cards</a>` : h.character ? `<a class="setl" href="#char/${encodeURIComponent(h.character)}">${esc(h.character)} cards</a>` : ""}</div>
-    ${p11Line(h)}<p class="src">TCGplayer market price, ${esc(h.day)} · fair price: HoloTrack's model, weekly refit</p></div>`;
+    ${p11Line(h)}${xageLine(h)}<p class="src">TCGplayer market price, ${esc(h.day)} · fair price: HoloTrack's model, weekly refit</p></div>`;
 }
 function plist(C, T) {                                  // (27 Nov) groups follow the flow's statuses, as the prototype's list
   const h = C.h, parts = Object.fromEntries(C.parts.map(p => [p.n, p])), bes = Object.fromEntries(C.beside.map(b => [b.n, b]));
