@@ -240,7 +240,7 @@ async function collection() {
 function addSheet() {
   const sh = $("sheet");
   sh.innerHTML = `<div class="grab"></div><h2 id="s-name">Add a card</h2><input id="addq" class="addq" type="search" placeholder="Name, set or number" autocomplete="off">
-    <div id="addres" class="addres"><p class="foot">Type at least 2 letters.</p></div>`;
+    <div id="addres" class="addres"><p class="foot">Type at least 2 letters.</p></div><p class="foot" style="margin:12px 0 0;font-size:12px">Added here only; HoloTrack's My cards isn't changed.</p>`;
   sh.classList.add("on"); $("scrim").classList.add("on");
   $("scrim").onclick = () => { closeSheet(); if (FP.rows === null && FP.tab === "collection") collection(); };
   let tmr = null; const inp = $("addq"); setTimeout(() => inp.focus(), 50);
