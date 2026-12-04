@@ -1355,6 +1355,7 @@ const TABS = {
 };
 function route() {
   FP.nav = (FP.nav || 0) + 1;                // (4 Dec, bug 1) every screen checks this after each wait
+  if ($("sheet").classList.contains("on")) closeSheet();   // a sheet never stays over the next screen
   const h = decodeURIComponent((location.hash || "").replace(/^#/, ""));
   if (h.startsWith("card/")) { FP.tab = "collection"; card(h.slice(5)); }
   else if (h.startsWith("set/")) { FP.tab = "sets"; setScreen(h.slice(4)); }
