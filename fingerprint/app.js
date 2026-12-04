@@ -29,15 +29,18 @@ async function loadCollection() {
 async function loadWeekly(ids) {
   const need = ids.filter(id => !(id in FP.weekly));
   if (PREVIEW) { const W = (await fetch("preview.json").then(r => r.json())).weekly; need.forEach(id => FP.weekly[id] = W[id] || null); return; }
-  for (let i = 0; i < need.length; i += 60) {
-    const part = need.slice(i, i + 60);
+  const one = async part => {
     const rows = await q(sb.from("fp_card_weekly").select("card_id,weeks,market_chf,fair_chf,sales").in("card_id", part));
     part.forEach(id => FP.weekly[id] = null);
     rows.forEach(r => FP.weekly[r.card_id] = r);
     const miss = part.filter(id => !FP.weekly[id]);          // (lab round 2) no fair-price line → the market line alone, drawn grey
     if (miss.length) { const ml = await q(sb.rpc("fp_market_line", { ids: miss })).catch(() => []);
       ml.forEach(r => { if (r.weeks && r.weeks.length > 1) FP.weekly[r.card_id] = { card_id: r.card_id, weeks: r.weeks, market_chf: r.market_chf, fair_chf: null, sales: null, marketOnly: true }; }); }
-  }
+    if (FP.onWeekly) FP.onWeekly(part);
+  };
+  // (4 Dec, improvement 6) 4 batches of 60 at a time instead of one after another; each batch tells the screen it's in
+  const parts = []; for (let i = 0; i < need.length; i += 60) parts.push(need.slice(i, i + 60));
+  for (let i = 0; i < parts.length; i += 4) await Promise.all(parts.slice(i, i + 4).map(one));
 }
 
 /* ---------- the fingerprint (spiral): one turn per month since March 2024 ---------- */
@@ -185,10 +188,12 @@ function rowValue(r) {
   return `<span class="cv">${chf(r.market_chf)}<i>${r.in_model ? "no fair price yet" : "outside the fair-price model"}</i></span>`;
 }
 async function collection() {
+  const NV = FP.nav;
   $("view").innerHTML = head() + `<h1>Collection</h1><p class="sub">Loading…</p>`;
   let rows;
   try { rows = FP.rows = FP.rows || await loadCollection(); }
   catch (e) { $("view").innerHTML = head() + `<h1>Collection</h1><p class="sub">Couldn't load your cards. Try again in a moment.</p>`; return; }
+  if (NV !== FP.nav) return;   // (4 Dec, bug 1) you moved on while this loaded
   rows.sort((a, b) => FP.csort === "market" ? (b.market_chf || 0) - (a.market_chf || 0) : String(a.added_at || "").localeCompare(String(b.added_at || "")));
   const n = rows.reduce((s, r) => s + (r.qty || 1), 0), tot = rows.reduce((s, r) => s + (r.market_chf || 0) * (r.qty || 1), 0);
   if (!rows.length) {
@@ -196,32 +201,76 @@ async function collection() {
       <svg class="ring" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="26" fill="none" stroke="var(--gr-2)" stroke-width="1.5" stroke-dasharray="2 4"/></svg>
       <p>Your cards appear here with their fingerprints.</p></div>`; return;
   }
-  await Promise.all([loadWeekly(rows.map(r => r.card_id)).catch(() => {}), loadCollectionModels()]);
-  if (FP.tab !== "collection") return;
+  // (4 Dec, improvement 6) the list draws at once from the collection rows, with a dotted ring where a fingerprint is still
+  // loading; the weekly lines load 4 batches at a time; each mini is drawn when it scrolls near the screen, and only the
+  // minis on screen breathe. The total line waits for the lines ("Loading the line…").
   FP.cgroup = FP.cgroup || "card";
   const grp = `<div class="segc" role="group"><button data-cg="card" aria-selected="${FP.cgroup === "card"}">By card</button><button data-cg="set" aria-selected="${FP.cgroup === "set"}">By set</button></div>`;
   if (FP.cgroup === "set") { await collectionBySet(rows, n, tot, grp); return; }
-  $("view").innerHTML = head() + `<h1>Collection</h1><p class="sub">${n.toLocaleString("en-US")} cards · market ${chf(tot)}</p>${totalLineBox(rows)}${grp}
+  const PH = `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="26" fill="none" stroke="var(--gr-2)" stroke-width="1.5" stroke-dasharray="2 4"/></svg>`;
+  const ids = rows.map(r => r.card_id), allIn = () => ids.every(id => id in FP.weekly);
+  $("view").innerHTML = head() + `<h1 class="ch1">Collection<button class="addb" id="addb" aria-label="Add a card">+</button></h1><p class="sub">${n.toLocaleString("en-US")} cards · market ${chf(tot)}</p><div id="tlwrap">${allIn() ? totalLineBox(rows) : `<div class="box tlbox"><span class="label">Your collection · today's cards at past prices</span><p class="foot" style="margin:8px 0 0">Loading the line…</p></div>`}</div>${grp}
     <div class="list">${rows.map(r => `<button class="crow" data-id="${esc(r.card_id)}">
-      <span class="mini">${miniSvg(r)}</span>
-      <span class="cm"><b>${esc(r.name)}${r.qty > 1 ? ` <span style="color:var(--muted);font-weight:500">×${r.qty}</span>` : ""}${cdots(r.card_id)}</b>
+      <span class="mini" data-mini="${esc(r.card_id)}">${PH}</span>
+      <span class="cm"><b>${esc(r.name)}${r.qty > 1 ? ` <span style="color:var(--muted);font-weight:500">×${r.qty}</span>` : ""}<span class="cdw">${cdots(r.card_id)}</span></b>
         <span>${esc(r.set_name || r.set_id)} · ${esc(RARW[r.look] || LOOK[r.look] || r.look)} · ${esc(r.num)}${r.official_count && /^\d+$/.test(r.num) ? "/" + r.official_count : ""}</span>${rowValue(r)}</span>
       <svg class="chev" viewBox="0 0 8 14" aria-hidden="true"><path d="M1 1l6 6-6 6"/></svg></button>`).join("")}</div>
     <p class="foot">Small fingerprints breathe at each card's own trading pace, half as deep as on the card.</p>
     <p class="foot">${FP.csort === "market" ? `<button class="lnk" data-cs="added">Order: as added</button>` : `<button class="lnk" data-cs="market">Sort by market price</button>`} · TCGplayer market price · fair price from HoloTrack's model (weekly refit).</p>`;
   breathers.length = 0;
-  document.querySelectorAll(".crow").forEach(b => {
-    const r = rows.find(x => x.card_id === b.dataset.id), els = [...b.querySelectorAll("path.nw")];
-    if (els.length) breathers.push({ els, per: period(r.sales_4w), depth: 0.007, c: 100 });     // half depth for the minis (prototype)
-    b.onclick = () => { location.hash = "card/" + encodeURIComponent(b.dataset.id); };
-  });
-  cgroupBind(); totalLineWire();
+  const byId = Object.fromEntries(rows.map(r => [r.card_id, r])), drawn = new Set(), near = new Set();
+  const draw = el => { const id = el.dataset.mini, r = byId[id]; if (drawn.has(id) || !(id in FP.weekly) || !el.isConnected) return; drawn.add(id);
+    el.innerHTML = miniSvg(r); const els = [...el.querySelectorAll("path.nw")];
+    if (els.length) { const b = { els, per: period(r.sales_4w), depth: 0.007, c: 100, id }; el._br = b; if (near.has(id)) breathers.push(b); } };   // half depth for the minis (prototype)
+  const io = new IntersectionObserver(es => es.forEach(e => { const el = e.target, id = el.dataset.mini;
+    if (e.isIntersecting) { near.add(id); draw(el); if (el._br && !breathers.includes(el._br)) breathers.push(el._br); }
+    else { near.delete(id); const k = breathers.indexOf(el._br); if (k >= 0) breathers.splice(k, 1); } }), { rootMargin: "600px 0px" });
+  document.querySelectorAll("#view [data-mini]").forEach(el => io.observe(el));
+  document.querySelectorAll(".crow").forEach(b => b.onclick = () => { location.hash = "card/" + encodeURIComponent(b.dataset.id); });
+  cgroupBind(); totalLineWire(); $("addb").onclick = addSheet;
+  FP.onWeekly = part => { if (NV !== FP.nav) return; part.forEach(id => { const el = document.querySelector(`#view [data-mini="${CSS.escape(id)}"]`); if (el && near.has(id)) draw(el); }); };
+  loadCollectionModels().then(() => { if (NV !== FP.nav) return; document.querySelectorAll("#view .crow").forEach(b => { const w = b.querySelector(".cdw"); if (w) w.innerHTML = cdots(b.dataset.id); }); });
+  await loadWeekly(ids).catch(() => {});
+  FP.onWeekly = null; if (NV !== FP.nav) return;
+  const tw = $("tlwrap"); if (tw) { tw.innerHTML = totalLineBox(rows); totalLineWire(); }
+  document.querySelectorAll("#view [data-mini]").forEach(el => { if (near.has(el.dataset.mini)) draw(el); });
+}
+/* (4 Dec, lab Decided, improvement 4) add a card from the cards the model knows (name · set · number), with quantity. Writes
+   only Alex's own fp_collection row. One-way for now: it isn't written back into HoloTrack's copies. */
+function addSheet() {
+  const sh = $("sheet");
+  sh.innerHTML = `<div class="grab"></div><h2 id="s-name">Add a card</h2><input id="addq" class="addq" type="search" placeholder="Name, set or number" autocomplete="off">
+    <div id="addres" class="addres"><p class="foot">Type at least 2 letters.</p></div>`;
+  sh.classList.add("on"); $("scrim").classList.add("on");
+  $("scrim").onclick = () => { closeSheet(); if (FP.rows === null && FP.tab === "collection") collection(); };
+  let tmr = null; const inp = $("addq"); setTimeout(() => inp.focus(), 50);
+  inp.oninput = () => { clearTimeout(tmr); tmr = setTimeout(async () => {
+    const t = inp.value.trim(); if (t.length < 2) { $("addres").innerHTML = `<p class="foot">Type at least 2 letters.</p>`; return; }
+    const words = t.split(/\s+/), num = words.find(w => /^\d+[a-z]?$/i.test(w)), name = words.filter(w => w !== num).join(" ");
+    let qy = sb.from("fp_card_search").select("card_id,name,set_name,num,official_count,market_chf").limit(30);
+    if (name) qy = qy.or(`name.ilike.%${name.replace(/[,()%]/g, "")}%,set_name.ilike.%${name.replace(/[,()%]/g, "")}%`);
+    if (num) qy = qy.eq("num", num);
+    let R = []; try { R = PREVIEW ? [] : await q(qy.order("market_chf", { ascending: false, nullsFirst: false })); } catch (e) { R = []; }
+    if (inp.value.trim() !== t) return;
+    $("addres").innerHTML = R.length ? R.map(r => `<div class="addrow"><span class="cm"><b>${esc(r.name)}</b><span>${esc(r.set_name || "")} · ${esc(r.num)}${r.official_count && /^\d+$/.test(r.num) ? "/" + r.official_count : ""} · ${chf(r.market_chf)}</span></span>
+      <span class="addctl"><input type="number" min="1" max="99" value="1" aria-label="Quantity"><button class="btn" data-add="${esc(r.card_id)}">Add</button></span></div>`).join("") : `<p class="foot">No card the model knows matches that.</p>`;
+    $("addres").querySelectorAll("[data-add]").forEach(b => b.onclick = async () => {
+      const n = Math.max(1, Math.min(99, +b.previousElementSibling.value || 1)), id = b.dataset.add;
+      b.disabled = true; b.textContent = "Adding…";
+      const { data: { user } } = await sb.auth.getUser();
+      const ex = await q(sb.from("fp_collection").select("qty,removed_at").eq("card_id", id)).then(r => r[0] || null).catch(() => null);
+      const row = { user_id: user.id, card_id: id, qty: ex && !ex.removed_at ? ex.qty + n : n, source: "app", removed_at: null, removed_by: null };
+      const { error } = await sb.from("fp_collection").upsert(row, { onConflict: "user_id,card_id" });
+      if (error) { b.textContent = "Couldn't add"; b.disabled = false; return; }
+      b.textContent = "Added ✓"; FP.rows = null; FP.cmods = null; });
+  }, 250); };
 }
 function cgroupBind() { document.querySelectorAll("[data-cg]").forEach(b => b.onclick = () => { FP.cgroup = b.dataset.cg; collection(); });
   document.querySelectorAll("[data-cs]").forEach(b => b.onclick = () => { FP.csort = b.dataset.cs; collection(); }); }
 async function collectionBySet(rows, n, tot, grp) {           // (26 Nov, Set screen) Collection → group by set → set row
+  const NV = FP.nav;
   let L = []; try { L = await loadSets(); } catch (e) { }
-  if (FP.tab !== "collection") return;
+  if (NV !== FP.nav) return;
   const info = Object.fromEntries(L.map(s => [s.set_id, s])), by = {};
   rows.forEach(r => { (by[r.set_id] = by[r.set_id] || { set_id: r.set_id, name: r.set_name || r.set_id, n: 0, mkt: 0 }); by[r.set_id].n += (r.qty || 1); by[r.set_id].mkt += (r.market_chf || 0) * (r.qty || 1); });
   const G = Object.values(by).sort((a, b) => b.mkt - a.mkt);
@@ -242,7 +291,8 @@ async function loadCard(id) {
     q(sb.from("fp_card_beside").select("n,name,value,raw,flag,detail").eq("card_id", id)),
     q(sb.from("fp_nicknames").select("nickname,source_name,source_url").eq("card_id", id)).catch(() => [])]);   // (26 Nov) curated nicknames
   if (h) h.p11 = await q(sb.from("card_p11").select("pct,to_day").eq("card_id", id)).then(r => r[0] || null).catch(() => null);   // (2 Dec) P11 fact
-  if (h && h.set_id) h.set_rel = await q(sb.from("fp_set_header").select("release_date").eq("set_id", h.set_id)).then(r => r[0] || null).catch(() => null);   // (3 Dec) X-AGE line
+  if (h) h.tide = PREVIEW ? null : await q(sb.from("fp_card_tide").select("segment,chg3m,month_end").eq("card_id", h.card_id)).then(r => r[0] || null).catch(() => null);   // (4 Dec) segment tide
+  if (h && h.set_id) h.set_rel = await q(sb.from("sets").select("release_date,lang").eq("id", h.set_id)).then(r => r[0] || null).catch(() => null);   // (4 Dec, bug 2) with the set's language   // (3 Dec) X-AGE line
   return h && { h, parts, beside, nick: (nick || [])[0] || null };
 }
 async function texts() {
@@ -276,7 +326,12 @@ function bar(h) {
 const SHOW_PLAYABILITY_PUBLIC = false;
 // (3 Dec, lab ruling 1 Dec, X-AGE) grey line for cards whose English set came out less than 6 months ago; no prediction for the card
 const xageLine = h => { const r = h.set_rel, d = r && r.release_date ? (Date.now() - new Date(String(r.release_date).slice(0, 10) + "T12:00:00").getTime()) / 864e5 : null;
-  return d != null && d >= 0 && d < 182.6 && (!r.lang || r.lang === "en") ? `<p class="ctx p11 xage">Sets in their first 6 months have usually trailed older sets.</p>` : ""; };
+  return d != null && d >= 0 && d < 182.6 && r.lang === "en"   /* (4 Dec, bug 2) measured on English sets only: no language → no line */ ? `<p class="ctx p11 xage">Sets in their first 6 months have usually trailed older sets.</p>` : ""; };
+/* (4 Dec, lab Decided, improvement 5) which tide the card is in: the segment's typical card over the last 3 months. A fact:
+   grey, no arrow, never orange, never in formula D, no prediction words. */
+const SEGW = { "modern chase": "Modern chase cards", "modern mid/low": "Modern mid/low cards", "2016–2022": "2016–2022 cards", "pre-2016": "Pre-2016 cards", sealed: "Sealed" };
+const tidePct = v => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(+v).toFixed(Math.abs(v) < 10 ? 1 : 0) + " %";
+const tideLine = h => h.tide && h.tide.chg3m != null ? `<p class="ctx p11 tide">${esc(SEGW[h.tide.segment] || h.tide.segment)}: ${tidePct(h.tide.chg3m)} over the last 3 months (typical card of the segment)</p>` : "";
 const p11Line = h => h.p11 && h.p11.pct >= 1 ? `<p class="ctx p11">In ${Math.round(h.p11.pct)} % of top online decks (last 3 months) <small>Limitless · to ${new Date(String(h.p11.to_day).slice(0, 10) + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</small></p>` : "";
 function headerBox(h) {
   if (h.segment === "low") {
@@ -284,14 +339,14 @@ function headerBox(h) {
     return `<div class="box"><div class="hd"><div class="mk"><small>Market</small><b>${chf(h.market_chf)}</b></div>
       ${ok ? `<div class="fr"><small>Similar cards in this set</small><b>${chf(h.context_median_chf)}</b></div>` : ""}</div>
       <p class="ctx">${ok ? `median of ${h.context_n} ${esc(h.context_label || "similar cards")}, this card left out. ` : ""}Context, not a fair price: low-tier cards have none yet.</p>
-      <div class="facts">${h.sales_4w != null ? `<span><b>${h.sales_4w}</b> sales in 4 weeks</span>` : ""}${h.character ? `<a class="setl" href="#char/${encodeURIComponent(h.character)}">${h.character_cards ? `<b>${h.character_cards}</b> ` : ""}${esc(h.character)} cards</a>` : ""}</div>${p11Line(h)}${xageLine(h)}</div>`;
+      <div class="facts">${h.sales_4w != null ? `<span><b>${h.sales_4w}</b> sales in 4 weeks</span>` : ""}${h.character ? `<a class="setl" href="#char/${encodeURIComponent(h.character)}">${h.character_cards ? `<b>${h.character_cards}</b> ` : ""}${esc(h.character)} cards</a>` : ""}</div>${p11Line(h)}${xageLine(h)}${tideLine(h)}</div>`;
   }
   const g = gap(h.l);
   return `<div class="box"><div class="hd"><div class="mk"><small>Market</small><b>${chf(h.market_chf)}</b></div>
     <div class="fr"><small>Fair price</small>${h.held ? `<b style="font-size:15px;color:var(--muted)">Fair price under review</b>` : `<b>${chf(h.fair_chf)}</b>${g ? `<em class="${g.cls}">${g.txt}</em>` : ""}`}</div></div>
     ${h.held ? "" : bar(h)}
     <div class="facts">${h.sales_4w != null ? `<span><b>${h.sales_4w}</b> sales in 4 weeks</span>` : ""}${h.character && h.character_cards ? `<a class="setl" href="#char/${encodeURIComponent(h.character)}"><b>${h.character_cards}</b> ${esc(h.character)} cards</a>` : h.character ? `<a class="setl" href="#char/${encodeURIComponent(h.character)}">${esc(h.character)} cards</a>` : ""}</div>
-    ${p11Line(h)}${xageLine(h)}<p class="src">TCGplayer market price, ${esc(h.day)} · fair price: HoloTrack's model, weekly refit</p></div>`;
+    ${p11Line(h)}${xageLine(h)}${tideLine(h)}<p class="src">TCGplayer market price, ${esc(h.day)} · fair price: HoloTrack's model, weekly refit</p></div>`;
 }
 function plist(C, T) {                                  // (27 Nov) groups follow the flow's statuses, as the prototype's list
   const h = C.h, parts = Object.fromEntries(C.parts.map(p => [p.n, p])), bes = Object.fromEntries(C.beside.map(b => [b.n, b]));
@@ -690,13 +745,16 @@ function histWire() {
   if (els.length) breathers.push({ els, per: period(FP.card.h.sales_4w), depth: 0.014, c: 200 });
 }
 async function card(id) {
+  const NV = FP.nav;
   FP.tab = "collection";
   $("view").innerHTML = `<div class="top"><button id="back" class="bk"><svg viewBox="0 0 11 19" aria-hidden="true"><path d="M9.5 1.5 2 9.5l7.5 8"/></svg>Back</button><span class="private">PRIVATE</span></div><h1>…</h1>`;
   $("back").onclick = () => { history.length > 1 ? history.back() : (location.hash = "collection"); };
   let C, T;
   try { [C, T] = await Promise.all([loadCard(id), texts()]); } catch (e) { C = null; }
+  if (NV !== FP.nav) return;   // (4 Dec, bug 1) you moved on while this loaded
   if (!C) { $("view").innerHTML += `<p class="sub">This card has no figures in the model yet.</p>`; return; }
   await loadHist(C).catch(() => {});                       // (27 Nov) the flow needs the weekly line and the card's events (as flow3.py)
+  if (NV !== FP.nav) return;   // (4 Dec, bug 1) you moved on while this loaded
   if (C.h.sales_4w == null) { const w = FP.weekly[C.h.card_id], sl = w && w.sales ? w.sales.filter(v => v != null).slice(-4) : [];   // (lab round 2) Weezing: sales from the weekly line
     if (sl.length) C.h.sales_4w = sl.reduce((a, b) => a + b, 0); }
   FP.card = C; const h = C.h;
@@ -709,7 +767,7 @@ async function card(id) {
     const t = b.dataset.p;
     document.querySelectorAll(".segc [data-p]").forEach(x => x.setAttribute("aria-selected", x === b));
     ["today", "why", "hist"].forEach(x => { const el = $("p-" + x); if (el) el.hidden = x !== t; });
-    if (t === "hist" && !$("p-hist").dataset.done) { $("p-hist").innerHTML = `<div class="box"><p class="why m">Loading…</p></div>`; await loadHist(C);
+    if (t === "hist" && !$("p-hist").dataset.done) { $("p-hist").innerHTML = `<div class="box"><p class="why m">Loading…</p></div>`; await loadHist(C); if (NV !== FP.nav) return;
       $("p-hist").innerHTML = histPane(C); $("p-hist").dataset.done = 1; histWire(); }
   });
   if (FP.openTab) { const b = document.querySelector(`.segc [data-p="${FP.openTab}"]`); FP.openTab = null; if (b) b.click(); }
@@ -718,6 +776,18 @@ async function card(id) {
   { const fsvg = document.querySelector("svg.flow"); if (fsvg) flowWire(fsvg); }
   document.querySelectorAll(".more").forEach(b => b.onclick = () => { b.previousElementSibling.hidden = false; b.remove(); });
   modelsBox(C);
+  // (4 Dec, improvement 4) remove from collection: grey text button at the very end, with a confirm step; the row is kept
+  // with removed_at (never deleted)
+  const own = !PREVIEW && await q(sb.from("fp_collection").select("qty").eq("card_id", h.card_id).is("removed_at", null)).then(r => r[0] || null).catch(() => null);
+  if (NV !== FP.nav || !own) return;
+  const rm = document.createElement("div"); rm.className = "rmwrap";
+  rm.innerHTML = `<button class="lnk rmb" id="rmb">Remove from collection</button>`;
+  $("p-today").appendChild(rm);
+  $("rmb").onclick = () => { rm.innerHTML = `<p class="foot" style="margin:0 0 8px">Remove ${esc(h.name)} from your collection? It stays in HoloTrack.</p><button class="btn" id="rmy">Remove</button> <button class="lnk" id="rmn">Keep it</button>`;
+    $("rmn").onclick = () => card(id);
+    $("rmy").onclick = async () => { const { error } = await sb.from("fp_collection").update({ removed_at: new Date().toISOString(), removed_by: "app" }).eq("card_id", h.card_id);
+      if (error) { rm.innerHTML = `<p class="foot">Couldn't remove it. Try again in a moment.</p>`; return; }
+      FP.rows = null; location.hash = "collection"; }; };
 }
 /* ---------- card → Today: Models on this card (30 Nov, inbox M12) ----------
    Every model whose latest run flagged this card (fp_card_models): In use → On trial → Watching, then by reading date;
@@ -732,8 +802,10 @@ async function loadCardModels(id) {
   const { data, error } = await sb.rpc("fp_card_models", { p_card: id }); if (error) throw error; return data || [];
 }
 async function modelsBox(C) {
+  const NV = FP.nav;
   const el = $("cModels"); if (!el) return;
   let L = []; try { L = await loadCardModels(C.h.card_id || C.id); } catch (e) { L = null; }
+  if (NV !== FP.nav) return;   // (4 Dec, bug 1) you moved on while this loaded
   if (!el.isConnected) return;
   if (L === null) { el.innerHTML = ""; return; }
   const day = d => new Date(d + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
@@ -763,9 +835,10 @@ function miniOf(id, name, weeks) {
   return miniFor(weeks && w ? cropW(w, weeks) : w, name, r ? r.segment === "low" : false);
 }
 async function compare() {
+  const NV = FP.nav;
   $("view").innerHTML = head() + `<h1>Compare</h1><p class="sub">Loading…</p>`;
   let rows; try { rows = FP.rows = FP.rows || await loadCollection(); } catch (e) { rows = []; }
-  if (FP.tab !== "compare") return;
+  if (NV !== FP.nav) return;
   const opts = [...rows].sort((a, b) => (a.name || "").localeCompare(b.name || "") || (b.market_chf || 0) - (a.market_chf || 0));
   if (opts.length < 2) { $("view").innerHTML = head() + `<h1>Compare</h1><p class="sub">Add two cards to your collection to compare them.</p>`; return; }
   const byMkt = [...rows].sort((a, b) => (b.market_chf || 0) - (a.market_chf || 0));
@@ -777,9 +850,10 @@ async function compare() {
   cmpTable();
 }
 async function cmpTable() {
+  const NV = FP.nav;
   const ids = FP.cmp; let A, B, T;
   try { [A, B, T] = await Promise.all([loadCard(ids[0]), loadCard(ids[1]), texts()]); await loadWeekly(ids); } catch (e) { }
-  if (FP.tab !== "compare") return;
+  if (NV !== FP.nav) return;
   const cs = [A, B], low = C => C.h.segment === "low", m = '<td class="m">—</td>';
   const mini = (i, C) => `<div>${miniOf(ids[i], C ? C.h.name : ids[i])}</div>`;
   const fp = C => low(C) ? `<td class="m">${C.h.context_median_chf ? "similar " + chf(C.h.context_median_chf) : "—"}</td>` : C.h.held ? `<td class="m">under review</td>` : `<td>${chf0(C.h.fair_chf)}</td>`;
@@ -811,6 +885,7 @@ const MW = { 7: { chg: "chg7", sold: "sold7", floor: 2, weeks: 4 }, 30: { chg: "
 const BANDS = [["5-", "5+"], ["all", "All"], ["0-15", "< 15"], ["15-75", "15–75"], ["75-150", "75–150"], ["150-300", "150–300"], ["300-", "300+"]];
 const SERIE = { me: "Mega Evolution", sv: "Scarlet & Violet", swsh: "Sword & Shield", sm: "Sun & Moon", xy: "XY", bw: "Black & White", hgss: "HeartGold SoulSilver", dp: "Diamond & Pearl", pl: "Platinum", ex: "EX", ecard: "e-Card", neo: "Neo", base: "Base", gym: "Gym", col: "Call of Legends", lc: "Legendary Collection", pop: "POP", tk: "Trainer kits", misc: "Other" };
 async function movers() {
+  const NV = FP.nav;
   FP.mv = FP.mv || { dir: "up", win: 30, serie: "", set: "", band: "5-", rar: "", fresh: false };
   const M = FP.mv;
   if (!FP.facets) { try { FP.facets = PREVIEW ? (await fetch("preview.json").then(r => r.json())).facets || [] : await q(sb.from("fp_movers_facets").select("*").range(0, 1999)); } catch (e) { FP.facets = []; } }
@@ -849,7 +924,7 @@ async function movers() {
       rows = await q(qy.limit(50));
     }
   } catch (e) { $("mvList").innerHTML = `<div class="box"><p class="why m">Couldn't load the movers. Try again in a moment.</p></div>`; return; }
-  if (FP.tab !== "movers") return;
+  if (NV !== FP.nav) return;
   let fair = {}, sum = null;
   try {
     if (PREVIEW) { const P = await fetch("preview.json").then(r => r.json()); fair = P.moverFair || {}; sum = P.moverSum || null; }
@@ -862,7 +937,7 @@ async function movers() {
     }
   } catch (e) { }
   await loadWeekly(rows.map(r => r.card_id)).catch(() => {});
-  if (FP.tab !== "movers") return;
+  if (NV !== FP.nav) return;
   const top = sum && sum.n_all ? `<p class="mvtop">${(M.dir === "up" ? sum.n_up10 : sum.n_down10).toLocaleString("en-US")} cards ${M.dir === "up" ? "rose" : "fell"} 10\u00a0%+ in ${M.win} days · median ${sum.median >= 0 ? "+" : "−"}${Math.abs(sum.median * 100).toFixed(1)}\u00a0%</p>` : "";
   $("mvList").innerHTML = top + (rows.length ? `<div class="list">${rows.map(r => { const c = +r[W.chg]; return `<button class="crow" data-id="${esc(r.card_id)}">
       <span class="mini">${miniOf(r.card_id, r.name, W.weeks)}</span>
@@ -914,9 +989,10 @@ async function loadSet(id) {
   return h && { h, line, ev, cards, sealed };
 }
 async function sets() {
+  const NV = FP.nav;
   $("view").innerHTML = head() + `<h1>Sets</h1><p class="sub">Loading…</p>`;
   let L; try { L = await loadSets(); } catch (e) { L = []; }
-  if (FP.tab !== "sets") return;
+  if (NV !== FP.nav) return;
   const draw = f => { const rows = L.filter(s => !f || (s.name + " " + s.set_id).toLowerCase().includes(f.toLowerCase()));
     $("stList").innerHTML = rows.length ? `<div class="list">${rows.map(s => `<button class="srow" data-set="${esc(s.set_id)}"><span class="cm"><b>${esc(s.name)}</b>
       <span>${fmtDay(s.release_date)} · ${s.n_cards} card${s.n_cards === 1 ? "" : "s"} in the app</span><span class="srm">${phaseChip(s)}${s.set_premium != null ? ` <span class="spx ${s.set_premium > 1 ? "up" : ""}">${xm(+s.set_premium)}</span>` : ""}</span></span>
@@ -960,9 +1036,11 @@ function setReadout(S, wk) {
   return `<b>Week ${wk}</b>${c != null ? ` · median chase card <b class="${t != null && c > t ? "upc" : ""}">${c.toFixed(2)}</b>` : ""}${m != null ? ` · median mid card ${m.toFixed(2)}` : ""}${t != null ? ` · typical set ${t.toFixed(2)}` : ""}`;
 }
 async function setScreen(id) {
+  const NV = FP.nav;
   $("view").innerHTML = `<div class="top"><button id="back" class="bk"><svg viewBox="0 0 11 19" aria-hidden="true"><path d="M9.5 1.5 2 9.5l7.5 8"/></svg>Back</button><span class="private">PRIVATE</span></div><p class="sub">Loading…</p>`;
   $("back").onclick = () => { history.length > 1 ? history.back() : (location.hash = "sets"); };
   let S; try { S = await loadSet(id); } catch (e) { S = null; }
+  if (NV !== FP.nav) return;   // (4 Dec, bug 1) you moved on while this loaded
   if (!S) { $("view").innerHTML += `<p class="sub">This set has no cards in the model yet.</p>`; return; }
   const h = S.h, rel = h.release_date;
   const rank = h.rank_in_cohort ? `Set demand: ${ordinal(h.rank_in_cohort)} of ${h.of_cohort} sets of ${esc(h.cohort || "its years")}${h.rank_all ? ` · ${ordinal(h.rank_all)} of ${h.of_all} of all years` : ""}` : "";
@@ -1003,6 +1081,7 @@ async function setScreen(id) {
       const c = $("scur"); c.style.display = ""; const xx = 30 + (340 - 38) * (wk - 1) / (maxW - 1); c.setAttribute("x1", xx); c.setAttribute("x2", xx); $("sread").innerHTML = setReadout(S, wk); };
     svg.addEventListener("pointermove", move); svg.addEventListener("pointerdown", move); }
   await loadWeekly(S.cards.map(r => r.card_id)).catch(() => {});
+  if (NV !== FP.nav) return;   // (4 Dec, bug 1) you moved on while this loaded
   setCards(S); setSealed(S);
 }
 
@@ -1030,9 +1109,10 @@ async function loadChar(name) {
   return h && { h, line, ev, cards };
 }
 async function chars() {
+  const NV = FP.nav;
   $("view").innerHTML = head() + `<h1>Characters</h1><p class="sub">Loading…</p>`;
   let L; try { L = await loadChars(); } catch (e) { L = []; }
-  if (FP.tab !== "chars") return;
+  if (NV !== FP.nav) return;
   const byDem = (a, b) => (b.demand == null) - (a.demand == null) || (+b.demand || 0) - (+a.demand || 0);
   const row = c => `<button class="srow" data-ch="${esc(c.character)}"><span class="cm"><b>${esc(c.character)}</b>
       <span>${c.dex ? "#" + c.dex + " · " : ""}${c.n_cards} card${c.n_cards === 1 ? "" : "s"} in the app</span><span class="srm">${catChip(c)}${c.demand != null ? ` <span class="spx ${+c.demand > 1 ? "up" : ""}">${xm(+c.demand)}</span>` : ""}</span></span>
@@ -1049,9 +1129,11 @@ async function chars() {
   $("chq").oninput = e => draw(e.target.value); draw("");
 }
 async function charScreen(name) {
+  const NV = FP.nav;
   $("view").innerHTML = `<div class="top"><button id="back" class="bk"><svg viewBox="0 0 11 19" aria-hidden="true"><path d="M9.5 1.5 2 9.5l7.5 8"/></svg>Back</button><span class="private">PRIVATE</span></div><p class="sub">Loading…</p>`;
   $("back").onclick = () => { history.length > 1 ? history.back() : (location.hash = "chars"); };
   let S; try { S = await loadChar(name); } catch (e) { S = null; }
+  if (NV !== FP.nav) return;   // (4 Dec, bug 1) you moved on while this loaded
   if (!S) { $("view").innerHTML += `<p class="sub">This character has no cards in the model yet.</p>`; return; }
   const h = S.h, thin = h.n_cards < 5;
   // the line reuses the Set screen's "since Feb 2024" drawing, with all characters as the band
@@ -1091,6 +1173,7 @@ async function charScreen(name) {
   const A = Object.entries(art).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   $("cArt").innerHTML = A.length ? `<div class="box"><ul class="waves">${A.map(([a, n]) => `<li>${esc(a)} · ${n} card${n === 1 ? "" : "s"}</li>`).join("")}</ul></div>` : `<div class="box empty"><p>No chase cards of this character in the app.</p></div>`;
   await loadWeekly(S.cards.map(r => r.card_id)).catch(() => {});
+  if (NV !== FP.nav) return;   // (4 Dec, bug 1) you moved on while this loaded
   charCards(S);
 }
 function charCards(S) {
@@ -1146,11 +1229,24 @@ function setSealed(S) {
    Today's holdings at each week's prices since Feb 2024 (say so), the market line over the fair line, orange fill only where the
    market sits above fair; one mini fingerprint of the total; a scrubber readout. Cards without a weekly line are left out and counted. */
 function collTotal(rows) {
-  const by = new Map(); let left = 0, inLine = 0;
+  // (4 Dec, bug 3) a card's last price carries over gaps of up to 4 weeks inside its own history (never before its first
+  // week), so a missed week doesn't dip the line; and the line ends at today, from today's collection rows
+  const all = new Set(); rows.forEach(r => { const w = FP.weekly[r.card_id]; if (w && w.weeks) w.weeks.forEach(d => all.add(d)); });
+  const grid = [...all].sort(), by = new Map(); let left = 0, inLine = 0;
   for (const r of rows) { const w = FP.weekly[r.card_id], q = r.qty || 1; if (!w || !w.weeks || !w.weeks.length) { left++; continue; } inLine++;
-    w.weeks.forEach((d, i) => { const m = +w.market_chf[i]; if (!(m > 0)) return; const f = w.fair_chf ? +w.fair_chf[i] : 0, o = by.get(d) || { m: 0, f: 0, mf: 0 };
-      o.m += q * m; if (f > 0) { o.f += q * f; o.mf += q * m; } by.set(d, o); }); }
-  const weeks = [...by.keys()].sort(); return { weeks, pts: weeks.map(d => by.get(d)), left, inLine };
+    const at = new Map(w.weeks.map((d, i) => [d, i])), first = w.weeks[0], lastW = w.weeks[w.weeks.length - 1];
+    let lm = null, lf = null, ld = null;
+    for (const d of grid) { if (d < first || d > lastW) continue;
+      let m, f; const i = at.get(d);
+      if (i != null && +w.market_chf[i] > 0) { m = +w.market_chf[i]; f = w.fair_chf ? +w.fair_chf[i] || 0 : 0; lm = m; lf = f; ld = d; }
+      else if (lm != null && (new Date(d) - new Date(ld)) / 864e5 <= 28) { m = lm; f = lf; }
+      else continue;
+      const o = by.get(d) || { m: 0, f: 0, mf: 0 }; o.m += q * m; if (f > 0) { o.f += q * f; o.mf += q * m; } by.set(d, o); } }
+  const weeks = [...by.keys()].sort(), pts = weeks.map(d => by.get(d));
+  const today = new Date().toISOString().slice(0, 10), t = { m: 0, f: 0, mf: 0 };
+  rows.forEach(r => { const q = r.qty || 1, m = +r.market_chf; if (!(m > 0)) return; t.m += q * m; if (+r.fair_chf > 0 && !r.held) { t.f += q * +r.fair_chf; t.mf += q * m; } });
+  if (t.m > 0 && weeks.length && today > weeks[weeks.length - 1]) { weeks.push(today); pts.push(t); }
+  return { weeks, pts, left, inLine, today: t.m > 0 ? today : null };
 }
 function totalLineBox(rows) {
   const T = collTotal(rows); if (T.weeks.length < 4) return "";
@@ -1172,7 +1268,7 @@ function totalLineBox(rows) {
     <p class="foot" style="margin:8px 0 0">Solid line: market (TCGplayer) · dashed: fair price · orange where the market sits above fair. ${T.left ? `${T.left} card${T.left === 1 ? "" : "s"} not in the line yet.` : ""}</p></div>`;
 }
 function tlRead(i) { const L = FP._tl; if (!L) return ""; const d = L.T.weeks[i], m = L.M[i], f = L.F[i];
-  return `Week of ${fmtDay(d)} · market <b>${chf(m)}</b>${f ? ` · fair ${chf(f)} · <span class="${m > f ? "up" : ""}">${m / f >= 1.5 ? xm(m / f) : pct(Math.log(m / f), 1)}</span>${m / f >= 1.5 ? " fair" : ""}` : ""}`; }   // orange only above fair; × from ×1.5
+  return `${d === L.T.today ? "Today" : "Week of " + fmtDay(d)} · market <b>${chf(m)}</b>${f ? ` · fair ${chf(f)} · <span class="${m > f ? "up" : ""}">${m / f >= 1.5 ? xm(m / f) : pct(Math.log(m / f), 1)}</span>${m / f >= 1.5 ? " fair" : ""}` : ""}`; }   // orange only above fair; × from ×1.5
 function totalLineWire() { const s = document.getElementById("tline"), hit = document.getElementById("tlhit"), cur = document.getElementById("tlcur"); if (!s || !FP._tl) return;
   const L = FP._tl, n = L.T.weeks.length, at = e => { const r = s.getBoundingClientRect(), x = ((e.touches ? e.touches[0].clientX : e.clientX) - r.left) / r.width * 340;
     let i = 0, best = 1e9; for (let k = 0; k < n; k++) { const d = Math.abs(L.X(k) - x); if (d < best) { best = d; i = k; } } return i; };
@@ -1194,17 +1290,27 @@ async function loadWeek(week) {
   const wk = week && W.includes(week) ? week : W[0]; if (!wk) return { weeks: [], week: null, rows: [] };
   const rows = await q(sb.from("fp_week_digest").select("*").eq("week", wk).range(0, 4999));
   const chk = (await q(sb.from("fp_refit_check").select("*").eq("week", wk)).catch(() => []))[0] || null;   // (28 Nov) lab-only fair-move line
-  return { weeks: W, week: wk, rows, chk };
+  const tide = await q(sb.from("fp_market_tide").select("*").order("month_end")).catch(() => []);   // (4 Dec) segment tide
+  return { weeks: W, week: wk, rows, chk, tide };
+}
+function tideTable(T) {                                  // (4 Dec, improvement 5) the five segments: last 3 months, down months since Feb 2024
+  if (!T || !T.length) return "";
+  const segs = ["modern chase", "modern mid/low", "2016–2022", "pre-2016", "sealed"], last = {}, downs = {};
+  T.forEach(r => { if (r.chg3m != null) last[r.segment] = r; if (r.down) downs[r.segment] = (downs[r.segment] || 0) + 1; });
+  return `<h2 class="sh2">The market tide</h2><div class="box"><table class="tide"><thead><tr><th>Segment</th><th>Last 3 months</th><th>Down months since Feb 2024</th></tr></thead><tbody>
+    ${segs.filter(g => last[g]).map(g => `<tr><td>${esc(SEGW[g])}</td><td class="num">${tidePct(last[g].chg3m)}</td><td class="num">${downs[g] || 0}</td></tr>`).join("")}</tbody></table>
+    <p class="foot" style="margin:8px 0 0">Typical card of each segment (chained median of month-end TCGplayer prices; sets under 6 months left out). A down month: the next 3 months fell 5 % or more. To ${fmtDay(T[T.length - 1].month_end)}${last.sealed && last.sealed.month_end < T[T.length - 1].month_end ? ` (sealed to ${fmtDay(last.sealed.month_end)})` : ""}.</p></div>`;
 }
 async function thisWeek(week) {
+  const NV = FP.nav;
   $("view").innerHTML = head() + `<h1>This week</h1><p class="sub">Loading…</p>`;
   let D; try { D = await loadWeek(week); } catch (e) { D = null; }
-  if (FP.tab !== "week") return;
+  if (NV !== FP.nav) return;
   if (!D || !D.week) { $("view").innerHTML = head() + `<h1>This week</h1><div class="box empty"><p>The first weekly page is built after the next Monday refit.</p></div>`; return; }
   const R = D.rows, ok = r => r.mk_before > 0 && r.mk_after > 0;
-  await loadWeekly(R.map(r => r.card_id)).catch(() => {}); if (FP.tab !== "week") return;
+  await loadWeekly(R.map(r => r.card_id)).catch(() => {}); if (NV !== FP.nav) return;
   // (27 Nov, lab check) rows read like Collection: "Evolving Skies · Alt art · 215/203"
-  const CR = {}; (FP.rows || await loadCollection().catch(() => []) || []).forEach(c => CR[c.card_id] = c); if (FP.tab !== "week") return;
+  const CR = {}; (FP.rows || await loadCollection().catch(() => []) || []).forEach(c => CR[c.card_id] = c); if (NV !== FP.nav) return;
   const subOf = r => { const c = CR[r.card_id] || r, num = c.num || r.num || ""; return `${esc(c.set_name || r.set_name || c.set_id || "")} · ${esc(RARW[c.look] || LOOK[c.look] || c.look || "")} · ${esc(num)}${c.official_count && /^\d+$/.test(num) ? "/" + c.official_count : ""}`.replace(/ · (?= · )/, ""); };
   const sm = (a, k) => a.reduce((s, r) => s + (r[k] || 0) * (r.qty || 1), 0), mv = R.filter(ok), fv = R.filter(r => r.fair_before > 0 && r.fair_after > 0);
   const mk = mv.length ? Math.log(sm(mv, "mk_after") / sm(mv, "mk_before")) : null, fk = fv.length ? Math.log(sm(fv, "fair_after") / sm(fv, "fair_before")) : null;
@@ -1231,6 +1337,7 @@ async function thisWeek(week) {
     <h2 class="sh2">What moved</h2>${up.length ? `<p class="label" style="margin:0 4px 6px">Up</p><div class="list">${up.map(mvRow).join("")}</div>` : ""}${dn.length ? `<p class="label" style="margin:14px 4px 6px">Down</p><div class="list">${dn.map(mvRow).join("")}</div>` : ""}${!up.length && !dn.length ? `<div class="box"><p style="margin:0">No price moves this week.</p></div>` : ""}
     <h2 class="sh2">Zone changes</h2><div class="box">${zc.length ? zc.map(r => `<p style="margin:0 0 6px"><b>${esc(r.name)}</b> · ${esc(zn(r.zone_before))} → ${esc(zn(r.zone_after))}</p>`).join("") : `<p style="margin:0">${R.some(r => r.zone_before) ? "No card changed its price zone." : "Zone changes start with next week's page (this is the first one)."}</p>`}</div>
     <h2 class="sh2">What the model changed</h2><div class="box">${model}${D.chk ? `<p class="foot" style="margin:10px 0 0">Lab check · all ${(+D.chk.n).toLocaleString("en-US")} priced cards: median fair move ${(100 * D.chk.med_abs).toFixed(1)} %, ${(100 * D.chk.share15).toFixed(1)} % moved more than 15 % · steady cards (market under 5 %): ${(100 * (D.chk.steady_share15 || 0)).toFixed(1)} % moved more than 15 %${D.chk.flag ? " · above the lab's 1 in 5 — flagged" : ""}</p>` : ""}</div>
+    ${tideTable(D.tide)}
     <h2 class="sh2">Coming up</h2><div class="box">${next.length ? next.map(([d, t]) => `<p style="margin:0 0 6px"><span class="label">${fmtDay(d)}</span><br>${esc(t)}</p>`).join("") : `<p style="margin:0">Nothing dated yet.</p>`}</div>
     ${D.weeks.length > 1 ? `<h2 class="sh2">Past weeks</h2><div class="chips">${D.weeks.map(w => `<button class="chip${w === D.week ? " on" : ""}" data-wk="${w}">${fmtDay(w)}</button>`).join("")}</div>` : ""}
     <p class="foot">TCGplayer market price · fair price from HoloTrack's model (weekly refit). Dates only, no forecasts.</p>`;
@@ -1247,6 +1354,7 @@ const TABS = {
   chars,
 };
 function route() {
+  FP.nav = (FP.nav || 0) + 1;                // (4 Dec, bug 1) every screen checks this after each wait
   const h = decodeURIComponent((location.hash || "").replace(/^#/, ""));
   if (h.startsWith("card/")) { FP.tab = "collection"; card(h.slice(5)); }
   else if (h.startsWith("set/")) { FP.tab = "sets"; setScreen(h.slice(4)); }
@@ -1257,9 +1365,19 @@ function route() {
 }
 document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { location.hash = b.dataset.tab; });
 window.addEventListener("hashchange", route);
+/* (4 Dec, bug 3) the home-screen app can stay open for days: after ≥ 30 min away, or on a new day, everything kept in memory
+   is dropped and the screen redrawn, so the Monday refit shows. "Updated ‹time›" sits under every screen. */
+FP.loadedAt = Date.now(); let fpHiddenAt = null;
+function stampUpd() { const e = $("upd"); if (e) e.textContent = "Updated " + new Date(FP.loadedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }); }
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") { fpHiddenAt = Date.now(); return; }
+  const now = new Date(), stale = fpHiddenAt && (Date.now() - fpHiddenAt >= 30 * 6e4 || new Date(FP.loadedAt).toDateString() !== now.toDateString());
+  fpHiddenAt = null; if (!stale || $("app").hidden) return;
+  Object.assign(FP, { rows: null, weekly: {}, cmods: null, texts: null, sets: null, chars: null, facets: null, _tl: null });
+  FP.loadedAt = Date.now(); stampUpd(); route(); });
 
 async function start() {
-  if (PREVIEW) { $("gate").hidden = true; $("app").hidden = false; route(); return; }
+  if (PREVIEW) { $("gate").hidden = true; $("app").hidden = false; stampUpd(); route(); return; }
   const { data: { session } } = await sb.auth.getSession();
   if (!session) { $("gate").hidden = false; $("app").hidden = true; return; }
   const { data: ok, error } = await sb.rpc("fp_allowed");
@@ -1267,7 +1385,7 @@ async function start() {
     $("gate").hidden = false; $("app").hidden = true;
     $("msg").textContent = "This preview is private. Your account isn't on the list."; await sb.auth.signOut(); return;
   }
-  $("gate").hidden = true; $("app").hidden = false; route();
+  $("gate").hidden = true; $("app").hidden = false; stampUpd(); route();
 }
 $("f").onsubmit = async e => {
   e.preventDefault(); $("msg").textContent = "Signing in…";

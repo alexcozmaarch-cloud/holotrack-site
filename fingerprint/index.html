@@ -130,6 +130,18 @@ em.up,b.up{color:var(--fp-up)}
 .sheet{position:fixed;left:0;right:0;bottom:0;max-height:78vh;overflow-y:auto;background:var(--card);border-radius:14px 14px 0 0;z-index:10;transform:translateY(105%);transition:transform .25s;
   padding:8px max(20px,env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 20px) max(20px,env(safe-area-inset-left,0px));max-width:560px;margin:0 auto}
 .sheet.on{transform:none}
+/* (4 Dec) Collection "+" and the add sheet, remove button, the market tide */
+.ch1{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.addb{width:36px;height:36px;border-radius:50%;border:1px solid var(--gr-2);background:transparent;color:var(--ink);font-size:24px;line-height:1;font-weight:400;cursor:pointer;flex:none}
+.addq{width:100%;box-sizing:border-box;padding:12px 14px;border-radius:10px;border:1px solid var(--gr-2);background:transparent;color:var(--ink);font-size:16px;margin:6px 0 10px}
+.addres{display:grid;gap:2px}
+.addrow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 2px;border-bottom:1px solid var(--gr-1,rgba(128,128,128,.18))}
+.addrow .cm{display:grid;gap:2px;min-width:0} .addrow .cm span{color:var(--muted);font-size:13px}
+.addctl{display:flex;gap:6px;align-items:center;flex:none} .addctl input{width:48px;padding:6px;border-radius:8px;border:1px solid var(--gr-2);background:transparent;color:var(--ink);font-size:15px}
+.addctl .btn,.rmwrap .btn{padding:7px 12px;border-radius:8px;border:1px solid var(--gr-2);background:transparent;color:var(--ink);font-size:14px;cursor:pointer}
+.rmwrap{margin:28px 4px 8px} .rmb{color:var(--muted)!important}
+table.tide{width:100%;border-collapse:collapse;font-size:14px} table.tide th{font-size:11px;color:var(--muted);font-weight:600;text-align:left;padding:0 6px 6px 0}
+table.tide td{padding:6px 6px 6px 0;border-top:1px solid var(--gr-1,rgba(128,128,128,.18))} table.tide .num,table.tide th:not(:first-child){text-align:right}
 @media (prefers-reduced-motion:reduce){.sheet,.scrim{transition:none}}
 .grab{width:36px;height:5px;border-radius:3px;background:var(--rule);margin:0 auto 10px}
 .shd{display:flex;justify-content:space-between;align-items:center}
@@ -285,6 +297,7 @@ p.nick{margin:2px 0 12px;font-size:15px;color:var(--ink)}p.nick b{font-weight:60
 
 <div id="app" hidden>
   <main class="wrap" id="view"></main>
+  <p class="wrap foot" id="upd" style="color:var(--muted);font-size:11px;margin-top:0"></p>
   <nav class="tabbar" aria-label="Fingerprint">
     <button data-tab="week"><svg viewBox="0 0 26 26"><rect x="4" y="6" width="18" height="16" rx="2"/><path d="M4 11h18M9 4v4M17 4v4"/></svg>This week</button>
     <button data-tab="collection"><svg viewBox="0 0 26 26"><rect x="4" y="5" width="7" height="16" rx="1.5"/><rect x="15" y="5" width="7" height="16" rx="1.5"/></svg>Collection</button>
