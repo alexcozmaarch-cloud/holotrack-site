@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Pull Gap · HoloTrack</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Pull Gap: one list a month of Pokémon cards priced far below what they cost to pull, with a public ledger of every past pick.">
+<meta name="robots" content="noindex">
+<link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/* (6 Dec 2026) Pull Gap test page, in the HoloTrack look (brand manual v3.4): black ground, white facts, greys;
+   orange only for data (the gap); Inter for words, IBM Plex Mono for labels; the ink logo. A research note, not an ad. */
+:root {
+  --ink-0: #000000; --ink-1: #111114; --line: #26262B; --text: #F4F4F6; --muted: #8A8A92; --dim: #4A4A50;
+  --or: #FF7A00; --amber: #FF9A2E;
+  --body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--ink-0); color: var(--text); font: 400 17px/1.55 var(--body); -webkit-font-smoothing: antialiased; overflow-x: clip; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--ink-0); }
+a { color: var(--text); text-underline-offset: 3px; }
+.wrap { max-width: 1080px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-block: 22px; }
+.top img { height: 30px; width: auto; display: block; }
+.top nav { display: flex; gap: 18px; font: 500 13px var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.top nav a { color: var(--muted); text-decoration: none; } .top nav a:hover { color: var(--text); }
+.eyebrow { font: 600 13px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 14px; }
+h1 { font: 700 clamp(36px, 5.4vw, 56px)/1.04 var(--body); letter-spacing: -.025em; margin: 0 0 18px; text-wrap: balance; }
+h2 { font: 700 clamp(26px, 3.2vw, 34px)/1.1 var(--body); letter-spacing: -.02em; margin: 0 0 10px; text-wrap: balance; }
+.lede { color: var(--muted); font-size: 18px; margin: 0 0 26px; max-width: 34em; }
+.sub { color: var(--muted); margin: 0 0 28px; max-width: 40em; }
+section { padding-block: 56px; border-top: 1px solid var(--line); }
+.hero { padding-block: 28px 56px; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 48px; align-items: center; border: 0; }
+form.join { display: flex; gap: 10px; flex-wrap: wrap; max-width: 500px; }
+form.join input { flex: 1 1 220px; font: 500 17px var(--body); color: var(--text); background: var(--ink-1); border: 1px solid var(--line); border-radius: 999px; padding: 14px 18px; min-height: 50px; }
+form.join input:focus { outline: 2px solid var(--text); outline-offset: 1px; }
+.btn { font: 700 16px var(--body); color: #000; background: var(--text); border: 1px solid var(--text); border-radius: 999px; padding: 0 22px; min-height: 50px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.btn.ghost { background: transparent; color: var(--text); border-color: var(--line); }
+.btn:hover { opacity: .88; } .btn:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.msg { margin: 12px 0 0; font-size: 15px; min-height: 1em; }
+.fine { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
+.label { font: 500 12px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.fig { position: relative; min-height: 400px; border: 1px solid var(--line); border-radius: 18px; background: var(--ink-1); }
+.fig > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.figcap { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
+.key { display: inline-flex; align-items: center; gap: 6px; margin-right: 14px; } .key i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+svg text { font: 500 12px var(--mono); fill: var(--muted); paint-order: stroke; stroke: var(--ink-1); stroke-width: 4px; }
+.steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+.step { border-top: 1px solid var(--text); padding-top: 16px; }
+.step h3 { font: 600 18px var(--body); margin: 0 0 6px; }
+.step p { margin: 0; color: var(--muted); font-size: 15px; }
+.eq { font: 500 14px/1.5 var(--mono); color: var(--text) !important; margin-top: 12px !important; font-variant-numeric: tabular-nums; }
+.eq b { color: var(--amber); font-weight: 600; }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 15px; }
+th { text-align: left; font: 500 12px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); padding: 10px 8px; border-bottom: 1px solid var(--line); }
+td { padding: 14px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gapcell { display: flex; align-items: center; justify-content: flex-end; gap: 10px; color: var(--amber); font-weight: 600; }
+.gapbar { width: 72px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.gapbar i { display: block; height: 100%; background: var(--or); }
+.card b { font-weight: 600; } .card small { display: block; color: var(--muted); font-size: 13px; }
+.stamp { font: 500 12px var(--mono); text-transform: uppercase; color: var(--muted); letter-spacing: .04em; margin: 12px 0 0; }
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 48px; align-items: center; }
+.rows { border: 1px solid var(--line); border-radius: 18px; overflow: hidden; }
+.lrow { display: grid; grid-template-columns: 76px minmax(0, 1fr) 70px 70px; gap: 12px; align-items: center; padding: 14px 16px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.lrow:last-child { border-bottom: 0; }
+.lrow .r { text-align: right; color: var(--muted); font: 500 12px var(--mono); text-transform: uppercase; }
+.lrow.h { background: var(--ink-1); } .lrow.h span { font: 500 12px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.ph { height: 8px; border-radius: 4px; background: var(--line); }
+.d { color: var(--muted); font: 500 13px var(--mono); }
+.prices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; max-width: 760px; }
+.plan { border: 1px solid var(--line); border-radius: 18px; padding: 24px; display: flex; flex-direction: column; gap: 6px; background: var(--ink-1); }
+.plan.main { border-color: var(--text); }
+.amt { font: 700 46px/1.05 var(--body); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.amt span { font-size: 16px; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+.plan ul { margin: 10px 0 18px; padding-left: 18px; color: var(--muted); font-size: 15px; }
+.plan .btn { margin-top: auto; }
+details { border-bottom: 1px solid var(--line); padding: 16px 0; max-width: 760px; }
+summary { cursor: pointer; font-weight: 600; }
+details p { color: var(--muted); margin: 8px 0 0; }
+footer { border-top: 1px solid var(--line); padding-block: 32px 48px; color: var(--muted); font-size: 14px; }
+footer .bar { display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+footer b { color: var(--text); }
+.preview { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 9; background: #1C1C20; color: var(--text); font: 600 12px var(--mono); letter-spacing: .06em; text-transform: uppercase; text-align: center; padding: 8px 16px; }
+@media (max-width: 900px) { .hero, .two { grid-template-columns: minmax(0, 1fr); gap: 32px; } }
+@media (max-width: 720px) { .steps, .prices { grid-template-columns: minmax(0, 1fr); } .top nav { display: none; } .fig { min-height: 320px; } section { padding-block: 44px; } }
+@media (max-width: 560px) { table { font-size: 13px; } th, td { padding: 10px 4px; } .gapbar { width: 36px; } .hide-s { display: none; } .lrow { grid-template-columns: 64px minmax(0, 1fr) 56px 56px; gap: 8px; padding: 12px; } }
+</style>
+</head>
+<body>
+<div class="preview" id="pv">Preview · not live · forms send nothing</div>
+<div class="wrap">
+  <header class="top">
+    <a href="../"><img src="../assets/lockup-horizontal.png" alt="HoloTrack" width="141" height="30"></a>
+    <nav aria-label="On this page"><a href="#how">How it works</a><a href="#sample">Sample</a><a href="#ledger">Ledger</a><a href="#price">Price</a></nav>
+  </header>
+
+  <div class="hero">
+    <div>
+      <p class="eyebrow">Pull Gap · one list a month</p>
+      <h1>Cards priced far below their pull odds.</h1>
+      <p class="lede">Every card has a cost to pull: what you'd spend on packs, on average, to open one. Pull Gap finds the cards whose price sits furthest below that, against cards like them — and keeps a public record of every past pick.</p>
+      <form class="join" id="wl" novalidate>
+        <label for="email" hidden>E-mail</label>
+        <input type="email" id="email" placeholder="your@email.com" autocomplete="email" required>
+        <button class="btn" type="submit">Join the waitlist</button>
+      </form>
+      <p class="msg" id="msg" role="status"></p>
+      <p class="fine">First list in January. Founding price held for the first 50. You confirm once, and can leave with one click.</p>
+    </div>
+    <div>
+      <div class="fig" id="chart" role="img" aria-label="Illustrative scatter chart: cards plotted by cost to pull against price, with a dashed line for the typical ratio and three cards far below it in orange."></div>
+      <div class="figcap"><span class="label"><span class="key"><i style="background:var(--or)"></i>Pull Gap</span><span class="key"><i style="background:var(--dim)"></i>Cards like them</span></span><span class="label">Illustrative data</span></div>
+    </div>
+  </div>
+
+  <section id="how">
+    <p class="eyebrow">How it works</p>
+    <h2>Price, measured against the odds.</h2>
+    <p class="sub">Most cards sell well under what it costs to pull them. A few sell far under where cards like them sit. Those are the ones on the list.</p>
+    <div class="steps">
+      <div class="step"><h3>Cost to pull</h3><p>The pull rate for that exact card, not its rarity tier, times the pack price.</p><p class="eq">1 in 1,440 packs × $4.50 = <b>$6,480</b></p></div>
+      <div class="step"><h3>Against cards like it</h3><p>Price divided by cost to pull, compared with cards of the same rarity group and print era.</p><p class="eq">Typical 3.1 % · this card <b>1.2 %</b></p></div>
+      <div class="step"><h3>Logged, then checked</h3><p>Every pick is logged with its date and entry price, and checked at 30 and 90 days. Misses stay on the page.</p><p class="eq">Pull Gap <b>61 %</b> under cards like it</p></div>
+    </div>
+    <p class="stamp">Example figures</p>
+  </section>
+
+  <section id="sample">
+    <p class="eyebrow">Sample</p>
+    <h2>What a monthly list looks like.</h2>
+    <p class="sub">Five cards, ranked by Pull Gap. Card types and figures are illustrative, not a live list.</p>
+    <div class="scroll"><table>
+      <thead><tr><th>Card</th><th class="n hide-s">Pull odds</th><th class="n">Cost to pull</th><th class="n">Price</th><th class="n">Pull Gap</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+    <p class="stamp">Illustrative data</p>
+  </section>
+
+  <section id="ledger">
+    <div class="two">
+      <div>
+        <p class="eyebrow">Ledger</p>
+        <h2>The ledger opens with the first list.</h2>
+        <p class="sub" style="margin:0">Every pick stays on the page: date, entry price, and how it moved at 30 and 90 days, misses included. Nothing is removed after the fact.</p>
+      </div>
+      <div class="rows" aria-label="Empty ledger: the first entries arrive with the January list">
+        <div class="lrow h"><span>Logged</span><span>Card</span><span class="r">30 days</span><span class="r">90 days</span></div>
+        <div class="lrow"><span class="d">Jan 2027</span><span class="ph"></span><span class="r">pending</span><span class="r">pending</span></div>
+        <div class="lrow"><span class="d">Jan 2027</span><span class="ph" style="width:78%"></span><span class="r">pending</span><span class="r">pending</span></div>
+        <div class="lrow"><span class="d">Jan 2027</span><span class="ph" style="width:62%"></span><span class="r">pending</span><span class="r">pending</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="price">
+    <p class="eyebrow">Founding price</p>
+    <h2>Locked while you stay.</h2>
+    <p class="sub">Cancel any time.</p>
+    <div class="prices">
+      <div class="plan"><span class="label">Monthly</span><div class="amt">$9<span> / month</span></div>
+        <ul><li>The monthly Pull Gap list</li><li>The full ledger</li><li>A short note on each pick's set and supply</li></ul>
+        <button class="btn ghost" type="button" data-plan="monthly">Reserve monthly</button></div>
+      <div class="plan main"><span class="label">Yearly · two months free</span><div class="amt">$79<span> / year</span></div>
+        <ul><li>Everything in monthly</li><li>A year-end review of every pick</li><li>Early access to the Fingerprint view</li></ul>
+        <button class="btn" type="button" data-plan="yearly">Reserve yearly</button></div>
+    </div>
+  </section>
+
+  <section>
+    <h2 style="font-size:24px">Questions</h2>
+    <details><summary>Where do the pull rates come from?</summary><p>Large public pack-opening samples, per card where the data allows. Each list gives the sample size behind every pull rate.</p></details>
+    <details><summary>Is this financial advice?</summary><p>No. It's a data list showing where price sits against pull odds, with a public record of how past picks moved. What you do with it is up to you.</p></details>
+    <details><summary>Which cards are covered?</summary><p>English Pokémon cards from the modern era first. Japanese sets follow later in 2027.</p></details>
+  </section>
+</div>
+
+<footer><div class="wrap bar">
+  <div><img src="../assets/lockup-horizontal.png" alt="HoloTrack" width="122" height="26"><p style="margin:10px 0 0">Every card, against its own past · holotrackpro.com</p></div>
+  <div style="max-width:34em"><p style="margin:0"><b>Data, not financial advice.</b></p><p style="margin:6px 0 0">HoloTrack is independent and not affiliated with The Pokémon Company or Nintendo.</p></div>
+</div></footer>
+
+<script>
+{
+// ---- illustrative chart + sample (no real card data on this page until a real list exists) ----
+const pts=[[880,41],[1300,52],[2100,58],[3200,120],[4100,96],[5200,190],[6480,78],[7400,260],[9100,215],[11800,410],[14500,180],[18200,560],[24000,520],[31000,960],[2600,30],[16800,160]];
+const med=pts.map(p=>p[1]/p[0]).sort((a,b)=>a-b)[Math.floor(pts.length/2)];
+const gap=p=>1-(p[1]/p[0])/med;
+const ranked=pts.map((p,i)=>({p,i,g:gap(p)})).sort((a,b)=>b.g-a.g);
+const top=new Set(ranked.slice(0,3).map(r=>r.i));
+const lab={6:"Illustration rare, 2024",14:"Special art rare, 2025",15:"Gold hyper rare, 2023"};
+const s=document.getElementById("chart"), lx=Math.log10;
+const fmt=v=>v>=1000?"$"+(v/1000).toFixed(v>=10000?0:1).replace(".0","")+"k":"$"+v;
+const draw=()=>{ const W=s.clientWidth,H=s.clientHeight,m={l:52,r:16,t:26,b:44};
+  const x0=lx(700),x1=lx(40000),y0=lx(20),y1=lx(1400);
+  const X=v=>m.l+(lx(v)-x0)/(x1-x0)*(W-m.l-m.r), Y=v=>H-m.b-(lx(v)-y0)/(y1-y0)*(H-m.t-m.b);
+  let g=""; [30,100,300,1000].forEach(v=>{ g+=`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="#26262B"/><text x="${m.l-8}" y="${Y(v)+4}" text-anchor="end">${fmt(v)}</text>`; });
+  (W<520?[1000,10000]:[1000,3000,10000,30000]).forEach(v=>{ g+=`<text x="${X(v)}" y="${H-m.b+20}" text-anchor="middle">${fmt(v)}</text>`; });
+  g+=`<text x="${W-m.r}" y="${H-8}" text-anchor="end">COST TO PULL →</text><text x="${m.l}" y="${m.t-8}">PRICE</text>`;
+  g+=`<line x1="${X(700)}" y1="${Y(700*med)}" x2="${X(40000)}" y2="${Y(40000*med)}" stroke="#F4F4F6" stroke-width="1.4" stroke-dasharray="4 5" opacity=".8"/>`;
+  const fl=Math.min(40000,1400/med*.8); g+=`<text x="${X(fl)-6}" y="${Y(fl*med)-10}" text-anchor="end" style="fill:#F4F4F6">TYPICAL</text>`;
+  pts.forEach((p,i)=>{ if(!top.has(i)) g+=`<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="5.5" fill="#4A4A50"/>`; });
+  pts.forEach((p,i)=>{ if(!top.has(i)) return; const cx=X(p[0]),cy=Y(p[1]),fy=Y(p[0]*med);
+    g+=`<line x1="${cx}" x2="${cx}" y1="${fy}" y2="${cy-8}" stroke="#FF7A00" stroke-width="1.4"/><circle cx="${cx}" cy="${cy}" r="7.5" fill="#FF7A00"/>`;
+    if(W>=460){ const L=cx>W*.6; g+=`<text x="${cx+(L?-13:13)}" y="${cy+4}" text-anchor="${L?"end":"start"}" style="fill:#F4F4F6">${lab[i]} · ${Math.round(gap(p)*100)} %</text>`; } });
+  s.innerHTML=`<svg viewBox="0 0 ${W} ${H}" aria-hidden="true">${g}</svg>`; };
+new ResizeObserver(draw).observe(s);
+document.getElementById("rows").innerHTML=ranked.slice(0,5).map(r=>{ const p=r.p,g=Math.round(r.g*100),name=lab[r.i]||(r.i%2?"Special art rare, 2024":"Illustration rare, 2025");
+  return `<tr><td class="card"><b>${name}</b><small>Modern era · English</small></td><td class="n hide-s">1 in ${Math.round(p[0]/4.5).toLocaleString("en-US")}</td><td class="n">$${p[0].toLocaleString("en-US")}</td><td class="n">$${p[1].toLocaleString("en-US")}</td><td class="n"><span class="gapcell"><span class="gapbar"><i style="width:${Math.max(0,g)}%"></i></span>${g} %</span></td></tr>`; }).join("");
+
+// ---- the test: source from ?utm_source (or ?s=), plan, and (once approved) the waitlist + Stripe links ----
+const LIVE=false;                                   // stays false until Alex approves every detail
+const q=new URLSearchParams(location.search), src=(q.get("utm_source")||q.get("s")||(document.referrer?new URL(document.referrer).hostname:"direct")).toLowerCase().replace(/[^a-z0-9._-]/g,"").slice(0,40)||"direct";
+const PAY={monthly:"",yearly:""};                   // Stripe Payment Links (Alex creates them)
+let plan="waitlist";
+const msg=document.getElementById("msg"), em=document.getElementById("email");
+document.querySelectorAll("[data-plan]").forEach(b=>b.addEventListener("click",()=>{ plan=b.dataset.plan;
+  if(LIVE&&PAY[plan]){ location.href=PAY[plan]+"?client_reference_id="+encodeURIComponent(src); return; }
+  document.querySelector(".hero").scrollIntoView({behavior:"smooth"}); setTimeout(()=>em.focus(),400);
+  msg.textContent=`Founding ${plan} price: leave your e-mail and we'll hold it.`; }));
+document.getElementById("wl").addEventListener("submit",async e=>{ e.preventDefault(); const v=em.value.trim();
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)){ msg.textContent="Please enter a valid e-mail address."; return; }
+  if(!LIVE){ msg.textContent=`Preview only — nothing was sent (${plan}, source ${src}).`; return; }
+  msg.textContent="One moment…"; });
+}
+</script>
+</body>
+</html>
