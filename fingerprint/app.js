@@ -207,9 +207,14 @@ async function collection() {
   FP.cgroup = FP.cgroup || "card";
   const grp = `<div class="segc" role="group"><button data-cg="card" aria-selected="${FP.cgroup === "card"}">By card</button><button data-cg="set" aria-selected="${FP.cgroup === "set"}">By set</button></div>`;
   if (FP.cgroup === "set") { await collectionBySet(rows, n, tot, grp); return; }
+  // (6 Dec, lab FLOORS (c)) how much of the value is in cards whose price hasn't moved for 3+ weeks ($50+), grey
+  if (!PREVIEW) setTimeout(async () => { try { const ids0 = rows.map(r => r.card_id), st = [];
+      for (let i = 0; i < ids0.length; i += 150) st.push(...await q(sb.from("fp_card_stale").select("card_id").in("card_id", ids0.slice(i, i + 150))));
+      const S = new Set(st.map(x => x.card_id)), v = rows.filter(r => S.has(r.card_id)).reduce((a, r) => a + (r.market_chf || 0) * (r.qty || 1), 0), el = $("cstale");
+      if (el && NV === FP.nav && v > 0 && tot > 0) el.textContent = ` · ${Math.round(v / tot * 100)} % hasn't moved in 3+ weeks`; } catch (e) {} }, 0);
   const PH = `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="26" fill="none" stroke="var(--gr-2)" stroke-width="1.5" stroke-dasharray="2 4"/></svg>`;
   const ids = rows.map(r => r.card_id), allIn = () => ids.every(id => id in FP.weekly);
-  $("view").innerHTML = head() + `<h1 class="ch1">Collection<button class="addb" id="addb" aria-label="Add a card">+</button></h1><p class="sub">${n.toLocaleString("en-US")} cards · market ${chf(tot)}</p><div id="tlwrap">${allIn() ? totalLineBox(rows) : `<div class="box tlbox"><span class="label">Your collection · today's cards at past prices</span><p class="foot" style="margin:8px 0 0">Loading the line…</p></div>`}</div>${grp}
+  $("view").innerHTML = head() + `<h1 class="ch1">Collection<button class="addb" id="addb" aria-label="Add a card">+</button></h1><p class="sub">${n.toLocaleString("en-US")} cards · market ${chf(tot)}<span id="cstale"></span></p><div id="tlwrap">${allIn() ? totalLineBox(rows) : `<div class="box tlbox"><span class="label">Your collection · today's cards at past prices</span><p class="foot" style="margin:8px 0 0">Loading the line…</p></div>`}</div>${grp}
     <div class="list">${rows.map(r => `<button class="crow" data-id="${esc(r.card_id)}">
       <span class="mini" data-mini="${esc(r.card_id)}">${PH}</span>
       <span class="cm"><b>${esc(r.name)}${r.qty > 1 ? ` <span style="color:var(--muted);font-weight:500">×${r.qty}</span>` : ""}<span class="cdw">${cdots(r.card_id)}</span></b>
@@ -292,6 +297,7 @@ async function loadCard(id) {
     q(sb.from("fp_nicknames").select("nickname,source_name,source_url").eq("card_id", id)).catch(() => [])]);   // (26 Nov) curated nicknames
   if (h) h.p11 = await q(sb.from("card_p11").select("pct,to_day").eq("card_id", id)).then(r => r[0] || null).catch(() => null);   // (2 Dec) P11 fact
   if (h) h.tide = PREVIEW ? null : await q(sb.from("fp_card_tide").select("segment,chg3m,month_end").eq("card_id", h.card_id)).then(r => r[0] || null).catch(() => null);   // (4 Dec) segment tide
+  if (h) h.stale = PREVIEW ? null : await q(sb.from("fp_card_stale").select("days").eq("card_id", h.card_id)).then(r => r[0] || null).catch(() => null);   // (6 Dec, lab FLOORS (c)) price not moving
   if (h && h.set_id) h.set_rel = await q(sb.from("sets").select("release_date,lang").eq("id", h.set_id)).then(r => r[0] || null).catch(() => null);   // (4 Dec, bug 2) with the set's language   // (3 Dec) X-AGE line
   return h && { h, parts, beside, nick: (nick || [])[0] || null };
 }
@@ -331,6 +337,9 @@ const xageLine = h => { const r = h.set_rel, d = r && r.release_date ? (Date.now
    grey, no arrow, never orange, never in formula D, no prediction words. */
 const SEGW = { "modern chase": "Modern chase cards", "modern mid/low": "Modern mid/low cards", "2016–2022": "2016–2022 cards", "pre-2016": "Pre-2016 cards", sealed: "Sealed" };
 const tidePct = v => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(+v).toFixed(Math.abs(v) < 10 ? 1 : 0) + " %";
+// (6 Dec, lab ruling on FLOORS (c)) cards $50+ whose TCGplayer price hasn't changed for 3+ weeks (4 identical weekly prices):
+// a grey line under the market price. Never orange; beside, never instead of, any "last price" label.
+const staleFp = h => h.stale && h.stale.days ? `<p class="ctx stale">price not moving for ${Math.floor(h.stale.days / 7)} weeks</p>` : "";
 const tideLine = h => h.tide && h.tide.chg3m != null ? `<p class="ctx p11 tide">${esc(SEGW[h.tide.segment] || h.tide.segment)}: ${tidePct(h.tide.chg3m)} over the last 3 months (typical card of the segment)</p>` : "";
 const p11Line = h => h.p11 && h.p11.pct >= 1 ? `<p class="ctx p11">In ${Math.round(h.p11.pct)} % of top online decks (last 3 months) <small>Limitless · to ${new Date(String(h.p11.to_day).slice(0, 10) + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</small></p>` : "";
 function headerBox(h) {
@@ -339,12 +348,12 @@ function headerBox(h) {
     return `<div class="box"><div class="hd"><div class="mk"><small>Market</small><b>${chf(h.market_chf)}</b></div>
       ${ok ? `<div class="fr"><small>Similar cards in this set</small><b>${chf(h.context_median_chf)}</b></div>` : ""}</div>
       <p class="ctx">${ok ? `median of ${h.context_n} ${esc(h.context_label || "similar cards")}, this card left out. ` : ""}Context, not a fair price: low-tier cards have none yet.</p>
-      <div class="facts">${h.sales_4w != null ? `<span><b>${h.sales_4w}</b> sales in 4 weeks</span>` : ""}${h.character ? `<a class="setl" href="#char/${encodeURIComponent(h.character)}">${h.character_cards ? `<b>${h.character_cards}</b> ` : ""}${esc(h.character)} cards</a>` : ""}</div>${p11Line(h)}${xageLine(h)}${tideLine(h)}</div>`;
+      ${staleFp(h)}<div class="facts">${h.sales_4w != null ? `<span><b>${h.sales_4w}</b> sales in 4 weeks</span>` : ""}${h.character ? `<a class="setl" href="#char/${encodeURIComponent(h.character)}">${h.character_cards ? `<b>${h.character_cards}</b> ` : ""}${esc(h.character)} cards</a>` : ""}</div>${p11Line(h)}${xageLine(h)}${tideLine(h)}</div>`;
   }
   const g = gap(h.l);
   return `<div class="box"><div class="hd"><div class="mk"><small>Market</small><b>${chf(h.market_chf)}</b></div>
     <div class="fr"><small>Fair price</small>${h.held ? `<b style="font-size:15px;color:var(--muted)">Fair price under review</b>` : `<b>${chf(h.fair_chf)}</b>${g ? `<em class="${g.cls}">${g.txt}</em>` : ""}`}</div></div>
-    ${h.held ? "" : bar(h)}
+    ${staleFp(h)}${h.held ? "" : bar(h)}
     <div class="facts">${h.sales_4w != null ? `<span><b>${h.sales_4w}</b> sales in 4 weeks</span>` : ""}${h.character && h.character_cards ? `<a class="setl" href="#char/${encodeURIComponent(h.character)}"><b>${h.character_cards}</b> ${esc(h.character)} cards</a>` : h.character ? `<a class="setl" href="#char/${encodeURIComponent(h.character)}">${esc(h.character)} cards</a>` : ""}</div>
     ${p11Line(h)}${xageLine(h)}${tideLine(h)}<p class="src">TCGplayer market price, ${esc(h.day)} · fair price: HoloTrack's model, weekly refit</p></div>`;
 }
