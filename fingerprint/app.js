@@ -182,10 +182,10 @@ requestAnimationFrame(frame);
 const head = () => `<div class="top"><span class="label">Fingerprint</span><span class="private">PRIVATE</span></div>`;
 function rowValue(r) {
   if (r.held) return `<span class="cv">${chf(r.market_chf)}<i>Fair price under review</i></span>`;
-  if (r.segment === "low") return `<span class="cv">${chf(r.market_chf)}${r.context_median_chf && r.context_n >= 5 ? `<i>similar ${chf(r.context_median_chf)}</i>` : ""}</span>`;
+  if (r.segment === "low") return `<span class="cv">${chf(r.market_chf)}<i>no fair price for this card${r.context_median_chf && r.context_n >= 5 ? ` · similar ${chf(r.context_median_chf)}` : ""}</i></span>`;   // (11 Dec, lab) D silent: say so
   const g = gap(r.l);
   if (g && r.fair_chf) return `<span class="cv">${chf(r.market_chf)}<em class="${g.cls}">${g.txt}</em><i>fair ${chf(r.fair_chf)}</i></span>`;
-  return `<span class="cv">${chf(r.market_chf)}<i>${r.in_model ? "no fair price yet" : "outside the fair-price model"}</i></span>`;
+  return `<span class="cv">${chf(r.market_chf)}<i>no fair price for this card</i></span>`;
 }
 async function collection() {
   const NV = FP.nav;
@@ -733,7 +733,7 @@ function histWeek(i) {
   $("ro-m").textContent = chf(m);
   const g = f ? gap(Math.log(m / f)) : null;              // the app's number rule (lab round 2, 27 Nov): ×1.5 and over as ×, under as a signed %
   $("ro-g").innerHTML = g ? `<span style="color:${g.cls === "up" ? "var(--fp-up)" : "var(--muted)"}">${g.txt} fair</span>` : "";
-  $("ro-s").textContent = low ? `low tier · no fair price${s != null ? ` · ${s} sales that week` : ""}`
+  $("ro-s").textContent = low ? `no fair price for this card${s != null ? ` · ${s} sales that week` : ""}`
     : (f ? `fair ${chf(f)}` : "no fair price yet (before the first refit)") + " · " + (s != null ? `${s} sale${s === 1 ? "" : "s"} that week` : "sales not counted yet");
 }
 function histWire() {
@@ -870,7 +870,7 @@ async function cmpTable() {
   const mh = C => low(C) || !C.h.band50_lo ? m : `<td class="m">${Math.round(C.h.band50_lo).toLocaleString("en-US")}–${Math.round(C.h.band50_hi).toLocaleString("en-US")}</td>`;
   const tc = C => low(C) || !C.h.typical_base_chf ? m : `<td class="m">${chf0(C.h.typical_base_chf)}</td>`;
   const ns = [...new Set(cs.flatMap(C => C && !low(C) ? C.parts.map(p => p.n) : []))].sort((a, b) => a - b);
-  const cv = (C, n) => { if (low(C)) return '<td class="m">no fair price</td>'; const p = C.parts.find(x => x.n === n); if (!p) return '<td class="m">not counted</td>'; if (p.no_effect) return '<td class="m">×1</td>'; const r = Math.exp(p.contribution); return `<td class="${r > 1 ? "up" : "m"}">${xm(r)}</td>`; };
+  const cv = (C, n) => { if (low(C)) return '<td class="m">no fair price for this card</td>'; const p = C.parts.find(x => x.n === n); if (!p) return '<td class="m">not counted</td>'; if (p.no_effect) return '<td class="m">×1</td>'; const r = Math.exp(p.contribution); return `<td class="${r > 1 ? "up" : "m"}">${xm(r)}</td>`; };
   const mk = C => `<td>${low(C) ? chf(C.h.market_chf) : chf0(C.h.market_chf)}</td>`, sales = C => `<td class="m">${C.h.sales_4w != null ? `${C.h.sales_4w} sales in 4 weeks` : "—"}</td>`;
   if (!A || !B) { $("cmpt").innerHTML = `<div class="box"><p class="why m">One of these cards has no figures in the app yet.</p></div>`; return; }
   $("cmpt").innerHTML = `<div class="box"><div class="cm2">${mini(0, A)}${mini(1, B)}</div><table class="ct">
