@@ -187,6 +187,26 @@ function rowValue(r) {
   if (g && r.fair_chf) return `<span class="cv">${chf(r.market_chf)}<em class="${g.cls}">${g.txt}</em><i>fair ${chf(r.fair_chf)}</i></span>`;
   return `<span class="cv">${chf(r.market_chf)}<i>no fair price for this card</i></span>`;
 }
+/* (12 Dec, lab improvement 1) "Since you last looked": fp_seen gets a row every time a card screen opens; Collection rows and
+   the card's Today header show one grey line against the last look — only once a Monday refit has passed since, or the
+   market moved 1 % or more. Same number rules (× at 1.5 and over), grey only, no arrows, no buy / sell words. */
+function lastRefit() { const d = new Date(), wd = (d.getUTCDay() + 6) % 7, m = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - wd, 5, 47);
+  return m > Date.now() ? m - 7 * 864e5 : m; }
+const chgTxt = k => { if (k == null) return null; const r = Math.exp(k); return (r >= 1.5 || r <= 1 / 1.5) ? xm(r) : (k >= 0 ? "+" : "−") + Math.abs((r - 1) * 100).toFixed(1) + " %"; };
+function seenLine(s, mk, fair, cls = "seen") {
+  if (!s || !s.seen_at) return "";
+  const km = s.market_chf > 0 && mk > 0 ? Math.log(mk / s.market_chf) : null, kf = s.fair_chf > 0 && fair > 0 ? Math.log(fair / s.fair_chf) : null;
+  if (!(Date.parse(s.seen_at) < lastRefit() || (km != null && Math.abs(Math.exp(km) - 1) >= 0.01))) return "";
+  const parts = [km != null ? `market ${chgTxt(km)}` : null, kf != null ? `fair ${chgTxt(kf)}` : null].filter(Boolean);
+  return parts.length ? `<span class="${cls}">since ${new Date(s.seen_at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}: ${parts.join(" · ")}</span>` : "";
+}
+async function seenLoad() {
+  if (FP.seen) return FP.seen;
+  if (PREVIEW) { const P = await fetch("preview.json").then(r => r.json()); return FP.seen = P.seen || {}; }
+  const L = await q(sb.from("fp_seen_last").select("card_id,seen_at,market_chf,fair_chf").range(0, 4999)).catch(() => []);
+  return FP.seen = Object.fromEntries(L.map(r => [r.card_id, r]));
+}
+const seenK = r => { const s = (FP.seen || {})[r.card_id]; return s && s.market_chf > 0 && r.market_chf > 0 ? Math.abs(Math.log(r.market_chf / s.market_chf)) : -1; };
 async function collection() {
   const NV = FP.nav;
   $("view").innerHTML = head() + `<h1>Collection</h1><p class="sub">Loading…</p>`;
@@ -194,7 +214,8 @@ async function collection() {
   try { rows = FP.rows = FP.rows || await loadCollection(); }
   catch (e) { $("view").innerHTML = head() + `<h1>Collection</h1><p class="sub">Couldn't load your cards. Try again in a moment.</p>`; return; }
   if (NV !== FP.nav) return;   // (4 Dec, bug 1) you moved on while this loaded
-  rows.sort((a, b) => FP.csort === "market" ? (b.market_chf || 0) - (a.market_chf || 0) : String(a.added_at || "").localeCompare(String(b.added_at || "")));
+  if (FP.csort === "seen") { await seenLoad().catch(() => {}); if (NV !== FP.nav) return; }
+  rows.sort((a, b) => FP.csort === "market" ? (b.market_chf || 0) - (a.market_chf || 0) : FP.csort === "seen" ? seenK(b) - seenK(a) : String(a.added_at || "").localeCompare(String(b.added_at || "")));
   const n = rows.reduce((s, r) => s + (r.qty || 1), 0), tot = rows.reduce((s, r) => s + (r.market_chf || 0) * (r.qty || 1), 0);
   if (!rows.length) {
     $("view").innerHTML = head() + `<h1>Collection</h1><p class="sub">0 cards</p><div class="box empty">
@@ -218,10 +239,11 @@ async function collection() {
     <div class="list">${rows.map(r => `<button class="crow" data-id="${esc(r.card_id)}">
       <span class="mini" data-mini="${esc(r.card_id)}">${PH}</span>
       <span class="cm"><b>${esc(r.name)}${r.qty > 1 ? ` <span style="color:var(--muted);font-weight:500">×${r.qty}</span>` : ""}<span class="cdw">${cdots(r.card_id)}</span></b>
-        <span>${esc(r.set_name || r.set_id)} · ${esc(RARW[r.look] || LOOK[r.look] || r.look)} · ${esc(r.num)}${r.official_count && /^\d+$/.test(r.num) ? "/" + r.official_count : ""}</span>${rowValue(r)}</span>
+        <span>${esc(r.set_name || r.set_id)} · ${esc(RARW[r.look] || LOOK[r.look] || r.look)} · ${esc(r.num)}${r.official_count && /^\d+$/.test(r.num) ? "/" + r.official_count : ""}</span>${rowValue(r)}<span class="seenw" data-seen="${esc(r.card_id)}">${FP.seen ? seenLine(FP.seen[r.card_id], r.market_chf, r.fair_chf) : ""}</span></span>
       <svg class="chev" viewBox="0 0 8 14" aria-hidden="true"><path d="M1 1l6 6-6 6"/></svg></button>`).join("")}</div>
     <p class="foot">Small fingerprints breathe at each card's own trading pace, half as deep as on the card.</p>
-    <p class="foot">${FP.csort === "market" ? `<button class="lnk" data-cs="added">Order: as added</button>` : `<button class="lnk" data-cs="market">Sort by market price</button>`} · TCGplayer market price · fair price from HoloTrack's model (weekly refit).</p>`;
+    <p class="foot">${[["added", "Order: as added"], ["market", "Sort by market price"], ["seen", "Changed since you looked"]].filter(([k]) => k !== (FP.csort || "added")).map(([k, l]) => `<button class="lnk" data-cs="${k}">${l}</button>`).join(" · ")} · TCGplayer market price · fair price from HoloTrack's model (weekly refit).</p>`;
+  if (!FP.seen) seenLoad().then(S => { if (NV !== FP.nav) return; document.querySelectorAll("#view [data-seen]").forEach(el => { const r = rows.find(x => x.card_id === el.dataset.seen); if (r) el.innerHTML = seenLine(S[r.card_id], r.market_chf, r.fair_chf); }); }).catch(() => {});
   breathers.length = 0;
   const byId = Object.fromEntries(rows.map(r => [r.card_id, r])), drawn = new Set(), near = new Set();
   const draw = el => { const id = el.dataset.mini, r = byId[id]; if (drawn.has(id) || !(id in FP.weekly) || !el.isConnected) return; drawn.add(id);
@@ -237,37 +259,93 @@ async function collection() {
   loadCollectionModels().then(() => { if (NV !== FP.nav) return; document.querySelectorAll("#view .crow").forEach(b => { const w = b.querySelector(".cdw"); if (w) w.innerHTML = cdots(b.dataset.id); }); });
   await loadWeekly(ids).catch(() => {});
   FP.onWeekly = null; if (NV !== FP.nav) return;
+  if (!FP.copyAt && (!PREVIEW || /[?&]copy\b/.test(location.search))) copySave();      // (12 Dec, lab improvement 3) renew the saved copy
   const tw = $("tlwrap"); if (tw) { tw.innerHTML = totalLineBox(rows); totalLineWire(); }
   document.querySelectorAll("#view [data-mini]").forEach(el => { if (near.has(el.dataset.mini)) draw(el); });
 }
+/* (12 Dec, lab bug 3 + improvement 2) one search for the add sheet and Find: every word must match the name, the set name or
+   the number (AND of ORs). "215/203" → number 215 (official count 203 first); letter+digit numbers (TG05, GG44, SV107,
+   SWSH020) match the number as typed, any case. 30 rows, market price first. */
+function searchWords(t) {
+  const W = [], clean = w => w.replace(/[,()%*:."'\\]/g, "");
+  let oc = null;
+  for (const raw of t.split(/\s+/).filter(Boolean)) {
+    const m = raw.match(/^0*(\d+[a-z]?)\/(\d+)$/i);
+    if (m) { W.push({ num: m[1], exact: true }); oc = +m[2]; continue; }
+    const w = clean(raw); if (!w) continue;
+    if (/^\d+[a-z]?$/i.test(w)) W.push({ txt: w, num: w.replace(/^0+(?=\d)/, "") });
+    else if (/^[a-z]+\d+[a-z]?$/i.test(w)) W.push({ txt: w, num: w });
+    else W.push({ txt: w });
+  }
+  return { W, oc };
+}
+async function cardSearch(t) {
+  const { W, oc } = searchWords(t); if (!W.length) return [];
+  let R;
+  if (PREVIEW) {
+    const P = await fetch("preview.json").then(r => r.json()), L = Object.values(P.cards).map(c => c.h);
+    const hit = (h, w) => (w.num && String(h.num).toLowerCase() === w.num.toLowerCase()) || (!w.exact && w.txt && (String(h.name).toLowerCase().includes(w.txt.toLowerCase()) || String(h.set_name || "").toLowerCase().includes(w.txt.toLowerCase())));
+    R = L.filter(h => W.every(w => hit(h, w))).map(h => ({ card_id: h.card_id, name: h.name, set_name: h.set_name, num: h.num, official_count: h.official_count, market_chf: h.market_chf }));
+  } else {
+    let qy = sb.from("fp_card_search").select("card_id,name,set_name,num,official_count,market_chf");
+    for (const w of W) {
+      const or = [];
+      if (w.num) or.push(`num.ilike.${w.num}`);
+      if (w.txt && !w.exact) or.push(`name.ilike.%${w.txt}%`, `set_name.ilike.%${w.txt}%`);
+      qy = qy.or(or.join(","));
+    }
+    R = await q(qy.order("market_chf", { ascending: false, nullsFirst: false }).limit(oc ? 60 : 30));
+  }
+  if (oc) R.sort((a, b) => (b.official_count === oc) - (a.official_count === oc));
+  return R.slice(0, 30);
+}
+const numTxt = r => `${esc(r.num)}${r.official_count && /^\d+$/.test(r.num) ? "/" + r.official_count : ""}`;
 /* (4 Dec, lab Decided, improvement 4) add a card from the cards the model knows (name · set · number), with quantity. Writes
    only Alex's own fp_collection row. One-way for now: it isn't written back into HoloTrack's copies. */
+async function addCard(id, n) {               // (12 Dec) shared by the add sheet and the card screen of a card you don't hold
+  const { data: { user } } = await sb.auth.getUser();
+  const ex = await q(sb.from("fp_collection").select("qty,removed_at").eq("card_id", id)).then(r => r[0] || null).catch(() => null);
+  const row = { user_id: user.id, card_id: id, qty: ex && !ex.removed_at ? ex.qty + n : n, source: "app", removed_at: null, removed_by: null };
+  const { error } = await sb.from("fp_collection").upsert(row, { onConflict: "user_id,card_id" });
+  if (error) throw error;
+  FP.rows = null; FP.cmods = null; copyWipe(false);
+}
 function addSheet() {
   const sh = $("sheet");
   sh.innerHTML = `<div class="grab"></div><h2 id="s-name">Add a card</h2><input id="addq" class="addq" type="search" placeholder="Name, set or number" autocomplete="off">
     <div id="addres" class="addres"><p class="foot">Type at least 2 letters.</p></div><p class="foot" style="margin:12px 0 0;font-size:12px">Added here only; HoloTrack's My cards isn't changed.</p>`;
   sh.classList.add("on"); $("scrim").classList.add("on");
-  $("scrim").onclick = () => { closeSheet(); if (FP.rows === null && FP.tab === "collection") collection(); };
+  // (12 Dec, lab bug 1) no scrim.onclick of its own any more: closeSheet() is the one path, and it redraws Collection when a
+  // card was added (FP.added) — swipe down, Esc and the scrim all go through it
   let tmr = null; const inp = $("addq"); setTimeout(() => inp.focus(), 50);
   inp.oninput = () => { clearTimeout(tmr); tmr = setTimeout(async () => {
     const t = inp.value.trim(); if (t.length < 2) { $("addres").innerHTML = `<p class="foot">Type at least 2 letters.</p>`; return; }
-    const words = t.split(/\s+/), num = words.find(w => /^\d+[a-z]?$/i.test(w)), name = words.filter(w => w !== num).join(" ");
-    let qy = sb.from("fp_card_search").select("card_id,name,set_name,num,official_count,market_chf").limit(30);
-    if (name) qy = qy.or(`name.ilike.%${name.replace(/[,()%]/g, "")}%,set_name.ilike.%${name.replace(/[,()%]/g, "")}%`);
-    if (num) qy = qy.eq("num", num);
-    let R = []; try { R = PREVIEW ? [] : await q(qy.order("market_chf", { ascending: false, nullsFirst: false })); } catch (e) { R = []; }
+    let R = []; try { R = await cardSearch(t); } catch (e) { R = []; }
     if (inp.value.trim() !== t) return;
-    $("addres").innerHTML = R.length ? R.map(r => `<div class="addrow"><span class="cm"><b>${esc(r.name)}</b><span>${esc(r.set_name || "")} · ${esc(r.num)}${r.official_count && /^\d+$/.test(r.num) ? "/" + r.official_count : ""} · ${chf(r.market_chf)}</span></span>
+    $("addres").innerHTML = R.length ? R.map(r => `<div class="addrow"><span class="cm"><b>${esc(r.name)}</b><span>${esc(r.set_name || "")} · ${numTxt(r)} · ${chf(r.market_chf)}</span></span>
       <span class="addctl"><input type="number" min="1" max="99" value="1" aria-label="Quantity"><button class="btn" data-add="${esc(r.card_id)}">Add</button></span></div>`).join("") : `<p class="foot">No card the model knows matches that.</p>`;
     $("addres").querySelectorAll("[data-add]").forEach(b => b.onclick = async () => {
       const n = Math.max(1, Math.min(99, +b.previousElementSibling.value || 1)), id = b.dataset.add;
       b.disabled = true; b.textContent = "Adding…";
-      const { data: { user } } = await sb.auth.getUser();
-      const ex = await q(sb.from("fp_collection").select("qty,removed_at").eq("card_id", id)).then(r => r[0] || null).catch(() => null);
-      const row = { user_id: user.id, card_id: id, qty: ex && !ex.removed_at ? ex.qty + n : n, source: "app", removed_at: null, removed_by: null };
-      const { error } = await sb.from("fp_collection").upsert(row, { onConflict: "user_id,card_id" });
-      if (error) { b.textContent = "Couldn't add"; b.disabled = false; return; }
-      b.textContent = "Added ✓"; FP.rows = null; FP.cmods = null; });
+      try { await addCard(id, n); } catch (e) { b.textContent = "Couldn't add"; b.disabled = false; return; }
+      b.textContent = "Added ✓"; FP.added = true; });
+  }, 250); };
+}
+/* (12 Dec, lab improvement 2) Find any card, from every screen: the magnifier in the top bar → this sheet → #card/<id> */
+function findSheet() {
+  const sh = $("sheet");
+  sh.innerHTML = `<div class="grab"></div><h2 id="s-name">Find a card</h2><input id="fndq" class="addq" type="search" placeholder="Name, set or number — e.g. Umbreon 215/203" autocomplete="off">
+    <div id="fndres" class="addres"><p class="foot">Type at least 2 letters.</p></div>`;
+  sh.classList.add("on"); $("scrim").classList.add("on"); sh.scrollTop = 0;
+  let tmr = null; const inp = $("fndq"); setTimeout(() => inp.focus(), 50);
+  inp.oninput = () => { clearTimeout(tmr); tmr = setTimeout(async () => {
+    const t = inp.value.trim(); if (t.length < 2) { $("fndres").innerHTML = `<p class="foot">Type at least 2 letters.</p>`; return; }
+    let R = [], held = {}; try { R = await cardSearch(t); } catch (e) { R = []; }
+    try { (FP.rows || await loadCollection()).forEach(r => held[r.card_id] = r.qty || 1); } catch (e) {}
+    if (inp.value.trim() !== t) return;
+    $("fndres").innerHTML = R.length ? R.map(r => `<button class="addrow fndrow" data-go="${esc(r.card_id)}"><span class="cm"><b>${esc(r.name)}</b><span>${esc(r.set_name || "")} · ${numTxt(r)} · ${chf(r.market_chf)}</span>${held[r.card_id] ? `<i>In your collection ×${held[r.card_id]}</i>` : ""}</span>
+      <svg class="chev" viewBox="0 0 8 14" aria-hidden="true"><path d="M1 1l6 6-6 6"/></svg></button>`).join("") : `<p class="foot">No card the model knows matches that.</p>`;
+    $("fndres").querySelectorAll("[data-go]").forEach(b => b.onclick = () => { location.hash = "card/" + encodeURIComponent(b.dataset.go); });
   }, 250); };
 }
 function cgroupBind() { document.querySelectorAll("[data-cg]").forEach(b => b.onclick = () => { FP.cgroup = b.dataset.cg; collection(); });
@@ -348,12 +426,12 @@ function headerBox(h) {
     return `<div class="box"><div class="hd"><div class="mk"><small>Market</small><b>${chf(h.market_chf)}</b></div>
       ${ok ? `<div class="fr"><small>Similar cards in this set</small><b>${chf(h.context_median_chf)}</b></div>` : ""}</div>
       <p class="ctx">${ok ? `median of ${h.context_n} ${esc(h.context_label || "similar cards")}, this card left out. ` : ""}Context, not a fair price: low-tier cards have none yet.</p>
-      ${staleFp(h)}<div class="facts">${h.sales_4w != null ? `<span><b>${h.sales_4w}</b> sales in 4 weeks</span>` : ""}${h.character ? `<a class="setl" href="#char/${encodeURIComponent(h.character)}">${h.character_cards ? `<b>${h.character_cards}</b> ` : ""}${esc(h.character)} cards</a>` : ""}</div>${p11Line(h)}${xageLine(h)}${tideLine(h)}</div>`;
+      ${staleFp(h)}${h.seen ? seenLine(h.seen, h.market_chf, null, "ctx seen") : ""}<div class="facts">${h.sales_4w != null ? `<span><b>${h.sales_4w}</b> sales in 4 weeks</span>` : ""}${h.character ? `<a class="setl" href="#char/${encodeURIComponent(h.character)}">${h.character_cards ? `<b>${h.character_cards}</b> ` : ""}${esc(h.character)} cards</a>` : ""}</div>${p11Line(h)}${xageLine(h)}${tideLine(h)}</div>`;
   }
   const g = gap(h.l);
   return `<div class="box"><div class="hd"><div class="mk"><small>Market</small><b>${chf(h.market_chf)}</b></div>
     <div class="fr"><small>Fair price</small>${h.held ? `<b style="font-size:15px;color:var(--muted)">Fair price under review</b>` : `<b>${chf(h.fair_chf)}</b>${g ? `<em class="${g.cls}">${g.txt}</em>` : ""}`}</div></div>
-    ${staleFp(h)}${h.held ? "" : bar(h)}
+    ${staleFp(h)}${h.seen ? seenLine(h.seen, h.market_chf, h.held ? null : h.fair_chf, "ctx seen") : ""}${h.held ? "" : bar(h)}
     <div class="facts">${h.sales_4w != null ? `<span><b>${h.sales_4w}</b> sales in 4 weeks</span>` : ""}${h.character && h.character_cards ? `<a class="setl" href="#char/${encodeURIComponent(h.character)}"><b>${h.character_cards}</b> ${esc(h.character)} cards</a>` : h.character ? `<a class="setl" href="#char/${encodeURIComponent(h.character)}">${esc(h.character)} cards</a>` : ""}</div>
     ${p11Line(h)}${xageLine(h)}${tideLine(h)}<p class="src">TCGplayer market price, ${esc(h.day)} · fair price: HoloTrack's model, weekly refit</p></div>`;
 }
@@ -407,7 +485,11 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") closeSheet()
 document.addEventListener("click", e => { if (e.target && e.target.id === "scrim") closeSheet(); });
 (() => { let y0 = null; document.addEventListener("touchstart", e => { const s = $("sheet"); y0 = s && s.contains(e.target) && s.scrollTop <= 0 ? e.touches[0].clientY : null; }, { passive: true });
   document.addEventListener("touchend", e => { if (y0 != null && e.changedTouches[0].clientY - y0 > 80) closeSheet(); y0 = null; }, { passive: true }); })();
-function closeSheet() { $("sheet").classList.remove("on"); $("scrim").classList.remove("on"); flowHighlight(null); }
+function closeSheet(fromRoute) {
+  $("sheet").classList.remove("on"); $("scrim").classList.remove("on"); flowHighlight(null);
+  if (FP.added) { FP.added = false; const h = (location.hash || "").replace(/^#/, "");   // (12 Dec, lab bug 1) one redraw path
+    if (!fromRoute && (h === "" || h === "collection")) { FP.nav = (FP.nav || 0) + 1; collection(); } }
+}
 // one multiplier everywhere (lab 24 Nov): fair ÷ typical base from fp_card_header
 const prodOf = (h, sum) => h.fair_chf && h.typical_base_chf ? h.fair_chf / h.typical_base_chf : Math.exp(sum || 0);
 /* ---------- card → Today: the flow, ported 1:1 from the lab's fingerprint/reference/drawing/fx/v3/flow3.py (27 Nov) ----------
@@ -767,6 +849,11 @@ async function card(id) {
   if (C.h.sales_4w == null) { const w = FP.weekly[C.h.card_id], sl = w && w.sales ? w.sales.filter(v => v != null).slice(-4) : [];   // (lab round 2) Weezing: sales from the weekly line
     if (sl.length) C.h.sales_4w = sl.reduce((a, b) => a + b, 0); }
   FP.card = C; const h = C.h;
+  h.seen = PREVIEW ? (await seenLoad())[h.card_id] || null   // (12 Dec) the last look, before this one is written
+    : await q(sb.from("fp_seen_last").select("seen_at,market_chf,fair_chf").eq("card_id", h.card_id)).then(r => r[0] || null).catch(() => null);
+  if (NV !== FP.nav) return;
+  if (!PREVIEW) { const row = { card_id: h.card_id, market_chf: h.market_chf || null, fair_chf: h.segment === "low" || h.held ? null : h.fair_chf || null };   // (12 Dec) this look
+    sb.from("fp_seen").insert(row).then(({ error }) => { if (!error && FP.seen) FP.seen[h.card_id] = { ...row, seen_at: new Date().toISOString() }; }); }
   $("view").innerHTML = `<div class="top"><button id="back" class="bk"><svg viewBox="0 0 11 19" aria-hidden="true"><path d="M9.5 1.5 2 9.5l7.5 8"/></svg>Back</button><span class="private">PRIVATE</span></div>
     <h1 class="cardt">${esc(h.name)}</h1><p class="sub csub"><a class="setl" href="#set/${encodeURIComponent(h.set_id)}">${esc(h.set_name || h.set_id)}</a> · ${esc(RARW[h.look] || LOOK[h.look] || h.look)} · ${esc(h.num)}${h.official_count && /^\d+$/.test(h.num) ? "/" + h.official_count : ""}</p>${C.nick ? `<p class="nick">Known to collectors as <b>${esc(C.nick.nickname)}</b></p>` : ""}
     <div class="segc" role="tablist"><button role="tab" data-p="today" aria-selected="true">Today</button>${h.segment === "low" ? "" : `<button role="tab" data-p="why" aria-selected="false">Why</button>`}<button role="tab" data-p="hist" aria-selected="false">History</button></div>
@@ -787,8 +874,20 @@ async function card(id) {
   modelsBox(C);
   // (4 Dec, improvement 4) remove from collection: grey text button at the very end, with a confirm step; the row is kept
   // with removed_at (never deleted)
-  const own = !PREVIEW && await q(sb.from("fp_collection").select("qty").eq("card_id", h.card_id).is("removed_at", null)).then(r => r[0] || null).catch(() => null);
-  if (NV !== FP.nav || !own) return;
+  const own = PREVIEW ? (FP.rows || await loadCollection()).find(r => r.card_id === h.card_id) || null
+    : await q(sb.from("fp_collection").select("qty").eq("card_id", h.card_id).is("removed_at", null)).then(r => r[0] || null).catch(() => null);
+  if (NV !== FP.nav) return;
+  if (!own) {   // (12 Dec, lab improvement 2) a card you don't hold: grey "Add to collection" where "Remove" sits, same quantity step
+    const ad = document.createElement("div"); ad.className = "rmwrap";
+    ad.innerHTML = `<button class="lnk rmb" id="adb">Add to collection</button>`; $("p-today").appendChild(ad);
+    $("adb").onclick = () => { ad.innerHTML = `<span class="addctl"><input type="number" min="1" max="99" value="1" aria-label="Quantity"><button class="btn" id="ady">Add</button></span> <button class="lnk" id="adn">Not now</button>
+      <p class="foot" style="margin:8px 0 0;font-size:12px">Added here only; HoloTrack's My cards isn't changed.</p>`;
+      $("adn").onclick = () => card(id);
+      $("ady").onclick = async () => { const b = $("ady"), n = Math.max(1, Math.min(99, +b.previousElementSibling.value || 1)); b.disabled = true; b.textContent = "Adding…";
+        try { if (!PREVIEW) await addCard(h.card_id, n); } catch (e) { b.textContent = "Couldn't add"; b.disabled = false; return; }
+        ad.innerHTML = `<p class="foot" style="margin:0">Added ✓ · ${n} in your collection</p>`; }; };
+    return;
+  }
   const rm = document.createElement("div"); rm.className = "rmwrap";
   rm.innerHTML = `<button class="lnk rmb" id="rmb">Remove from collection</button>`;
   $("p-today").appendChild(rm);
@@ -796,7 +895,7 @@ async function card(id) {
     $("rmn").onclick = () => card(id);
     $("rmy").onclick = async () => { const { error } = await sb.from("fp_collection").update({ removed_at: new Date().toISOString(), removed_by: "app" }).eq("card_id", h.card_id);
       if (error) { rm.innerHTML = `<p class="foot">Couldn't remove it. Try again in a moment.</p>`; return; }
-      FP.rows = null; location.hash = "collection"; }; };
+      FP.rows = null; copyWipe(false); location.hash = "collection"; }; };
 }
 /* ---------- card → Today: Models on this card (30 Nov, inbox M12) ----------
    Every model whose latest run flagged this card (fp_card_models): In use → On trial → Watching, then by reading date;
@@ -1291,6 +1390,7 @@ const ZONE_PUB = { "Strong Pickup": "Low zone", "Pickup": "Value", "Fair Value":
 const SWITCHES = [["2026-11-30", "Set premium switches on"], ["2026-12-07", "Species prior + trainer full art switch on"], ["2026-12-14", "Look v2 (rainbow + gold) switches on"]];
 const SWNAME = k => ({ set_premium: "Set premium", sd: "Set premium", species_prior: "Species prior", trainer_full_art: "Trainer full art", look_v2: "Look v2" }[k] || k.replace(/_/g, " "));
 async function loadWeek(week) {
+  if (!week && FP.weekD) return FP.weekD;      // (12 Dec, lab improvement 3) the latest digest: saved copy / fetched once per load
   if (PREVIEW) { const rows = FP.rows || await loadCollection(); await loadWeekly(rows.map(r => r.card_id)).catch(() => {});
     return { weeks: ["2026-11-23"], week: "2026-11-23", rows: rows.map(r => { const w = FP.weekly[r.card_id], n = w && w.weeks ? w.weeks.length : 0;
       return { week: "2026-11-23", card_id: r.card_id, qty: r.qty || 1, name: r.name, num: r.num, set_name: r.set_name, mk_before: n > 1 ? +w.market_chf[n - 2] : null, mk_after: n ? +w.market_chf[n - 1] : null,
@@ -1300,7 +1400,8 @@ async function loadWeek(week) {
   const rows = await q(sb.from("fp_week_digest").select("*").eq("week", wk).range(0, 4999));
   const chk = (await q(sb.from("fp_refit_check").select("*").eq("week", wk)).catch(() => []))[0] || null;   // (28 Nov) lab-only fair-move line
   const tide = await q(sb.from("fp_market_tide").select("*").order("month_end")).catch(() => []);   // (4 Dec) segment tide
-  return { weeks: W, week: wk, rows, chk, tide };
+  const D = { weeks: W, week: wk, rows, chk, tide }; if (!week || week === W[0]) FP.weekD = D;
+  return D;
 }
 function tideTable(T) {                                  // (4 Dec, improvement 5) the five segments: last 3 months, down months since Feb 2024
   if (!T || !T.length) return "";
@@ -1351,7 +1452,7 @@ async function thisWeek(week) {
     ${D.weeks.length > 1 ? `<h2 class="sh2">Past weeks</h2><div class="chips">${D.weeks.map(w => `<button class="chip${w === D.week ? " on" : ""}" data-wk="${w}">${fmtDay(w)}</button>`).join("")}</div>` : ""}
     <p class="foot">TCGplayer market price · fair price from HoloTrack's model (weekly refit). Dates only, no forecasts.</p>`;
   document.querySelectorAll("#view .crow[data-id]").forEach(b => b.onclick = () => { location.hash = "card/" + encodeURIComponent(b.dataset.id); });
-  document.querySelectorAll("[data-wk]").forEach(b => b.onclick = () => thisWeek(b.dataset.wk));
+  document.querySelectorAll("[data-wk]").forEach(b => b.onclick = () => { location.hash = "week/" + b.dataset.wk; });   // (12 Dec, lab bug 2)
 }
 
 const TABS = {
@@ -1364,11 +1465,13 @@ const TABS = {
 };
 function route() {
   FP.nav = (FP.nav || 0) + 1;                // (4 Dec, bug 1) every screen checks this after each wait
-  if ($("sheet").classList.contains("on")) closeSheet();   // a sheet never stays over the next screen
+  if ($("sheet").classList.contains("on")) closeSheet(true);   // a sheet never stays over the next screen (the route redraws)
+  else FP.added = false;
   const h = decodeURIComponent((location.hash || "").replace(/^#/, ""));
   if (h.startsWith("card/")) { FP.tab = "collection"; card(h.slice(5)); }
   else if (h.startsWith("set/")) { FP.tab = "sets"; setScreen(h.slice(4)); }
   else if (h.startsWith("char/")) { FP.tab = "chars"; charScreen(h.slice(5)); }
+  else if (h.startsWith("week/")) { FP.tab = "week"; thisWeek(h.slice(5)); }   // (12 Dec, lab bug 2) past weeks are routes
   else { FP.tab = TABS[h] ? h : "collection"; TABS[FP.tab](); }
   document.querySelectorAll("[data-tab]").forEach(b => b.setAttribute("aria-current", b.dataset.tab === FP.tab ? "page" : "false"));
   window.scrollTo(0, 0);
@@ -1378,24 +1481,58 @@ window.addEventListener("hashchange", route);
 /* (4 Dec, bug 3) the home-screen app can stay open for days: after ≥ 30 min away, or on a new day, everything kept in memory
    is dropped and the screen redrawn, so the Monday refit shows. "Updated ‹time›" sits under every screen. */
 FP.loadedAt = Date.now(); let fpHiddenAt = null;
-function stampUpd() { const e = $("upd"); if (e) e.textContent = "Updated " + new Date(FP.loadedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }); }
+const hhmm = ms => new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+function stampUpd() { const e = $("upd"); if (e) e.textContent = FP.copyAt ? `Saved copy from ${hhmm(FP.copyAt)} · updating…` : "Updated " + hhmm(FP.loadedAt); }
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") { fpHiddenAt = Date.now(); return; }
   const now = new Date(), stale = fpHiddenAt && (Date.now() - fpHiddenAt >= 30 * 6e4 || new Date(FP.loadedAt).toDateString() !== now.toDateString());
   fpHiddenAt = null; if (!stale || $("app").hidden) return;
-  Object.assign(FP, { rows: null, weekly: {}, cmods: null, texts: null, sets: null, chars: null, facets: null, _tl: null });
+  Object.assign(FP, { rows: null, weekly: {}, cmods: null, texts: null, sets: null, chars: null, facets: null, _tl: null, seen: null, weekD: null });
   FP.loadedAt = Date.now(); stampUpd(); route(); });
 
+/* (12 Dec, lab improvement 3) instant open: a saved copy on the phone (per user) — the collection rows, the weekly lines of
+   the first 40 rows, the latest This week digest. A start draws from it at once ("Saved copy from 11:42 · updating…"), then
+   the fresh data replaces it in place. Never older than 7 days; wiped on sign-out or when fp_allowed fails; works with
+   storage off. The service worker still caches nothing. */
+const COPY_DAYS = 7, copyKey = () => FP.uid ? "fp-copy-" + FP.uid : null;
+function copyRead() { try { const k = copyKey(); if (!k) return null; const c = JSON.parse(localStorage.getItem(k) || "null");
+  return c && c.at && Date.now() - c.at < COPY_DAYS * 864e5 && Array.isArray(c.rows) ? c : null; } catch (e) { return null; } }
+function copyWipe(all) { try { if (all) Object.keys(localStorage).filter(k => k.startsWith("fp-copy-")).forEach(k => localStorage.removeItem(k)); else { const k = copyKey(); if (k) localStorage.removeItem(k); } } catch (e) {} }
+function copySave() { try { const k = copyKey(); if (!k || !FP.rows) return; const ids = FP.rows.slice(0, 40).map(r => r.card_id), W = {};
+    ids.forEach(id => { if (FP.weekly[id]) W[id] = FP.weekly[id]; });
+    localStorage.setItem(k, JSON.stringify({ at: Date.now(), rows: FP.rows, weekly: W, week: FP.weekD || null })); } catch (e) {} }
+async function freshLoad() {               // the fresh data behind the saved copy (or on a first start), then the copy is renewed
+  const rows = await loadCollection(); const W0 = FP.weekly;
+  FP.weekly = {}; await loadWeekly(rows.slice(0, 40).map(r => r.card_id)).catch(() => { FP.weekly = W0; });
+  FP.weekD = null; await loadWeek().catch(() => {});
+  FP.rows = rows; FP._tl = null; FP.copyAt = null; FP.loadedAt = Date.now(); copySave(); return rows;
+}
 async function start() {
-  if (PREVIEW) { $("gate").hidden = true; $("app").hidden = false; stampUpd(); route(); return; }
+  if (PREVIEW) { FP.uid = "preview"; const C = /[?&]copy\b/.test(location.search) ? copyRead() : null;   // ?preview&copy: the saved-copy path, for timing
+    if (C) { FP.rows = C.rows; Object.assign(FP.weekly, C.weekly || {}); FP.weekD = C.week || null; FP.copyAt = C.at; }
+    $("gate").hidden = true; $("app").hidden = false; stampUpd(); route();
+    if (C) { const NV = FP.nav; await freshLoad().catch(() => {}); stampUpd(); if (FP.nav === NV) route(); }
+    return; }
   const { data: { session } } = await sb.auth.getSession();
-  if (!session) { $("gate").hidden = false; $("app").hidden = true; return; }
+  if (!session) { copyWipe(true); $("gate").hidden = false; $("app").hidden = true; return; }
+  FP.uid = session.user.id;
+  const C = copyRead();
+  if (C) {                                   // draw at once from the saved copy, before any network answer
+    FP.rows = C.rows; Object.assign(FP.weekly, C.weekly || {}); FP.weekD = C.week || null; FP.copyAt = C.at;
+    $("gate").hidden = true; $("app").hidden = false; stampUpd(); route();
+  }
   const { data: ok, error } = await sb.rpc("fp_allowed");
   if (error || !ok) {
+    copyWipe(true); Object.assign(FP, { rows: null, weekly: {}, weekD: null, copyAt: null });
     $("gate").hidden = false; $("app").hidden = true;
     $("msg").textContent = "This preview is private. Your account isn't on the list."; await sb.auth.signOut(); return;
   }
-  $("gate").hidden = true; $("app").hidden = false; stampUpd(); route();
+  if (!C) { $("gate").hidden = true; $("app").hidden = false; stampUpd(); route(); return; }   // the copy is saved once Collection has loaded
+  const NV = FP.nav, h0 = location.hash, y = window.scrollY;
+  try { await freshLoad(); } catch (e) { FP.copyAt = null; stampUpd(); return; }
+  stampUpd();
+  // replace in place: redraw the list screens you are still on (same hash, nothing tapped since), at the same scroll spot
+  if (FP.nav === NV && location.hash === h0 && !/^#(card|set|char)\//.test(h0)) { route(); requestAnimationFrame(() => window.scrollTo(0, y)); }
 }
 $("f").onsubmit = async e => {
   e.preventDefault(); $("msg").textContent = "Signing in…";
@@ -1403,6 +1540,7 @@ $("f").onsubmit = async e => {
   if (error) { $("msg").textContent = "That didn't work. Check the e-mail and password."; return; }
   $("msg").textContent = ""; start();
 };
+if (!PREVIEW) sb.auth.onAuthStateChange(ev => { if (ev === "SIGNED_OUT") copyWipe(true); });   // (12 Dec) signing out wipes the saved copy
 start();
 if ("serviceWorker" in navigator && !PREVIEW) navigator.serviceWorker.register("sw.js").catch(() => {});
 
@@ -1412,8 +1550,11 @@ if ("serviceWorker" in navigator && !PREVIEW) navigator.serviceWorker.register("
   const icon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor"/></svg>';
   const set = t => { document.documentElement.dataset.theme = t; try { localStorage.setItem("fp-theme", t); } catch (e) {}
     const m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute("content", t === "dark" ? "#000000" : "#F4F4F6"); };
+  const mag = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>';
   const add = () => document.querySelectorAll(".top").forEach(t => { if (t.querySelector(".thb")) return; const b = document.createElement("button");
     b.type = "button"; b.className = "thb"; b.innerHTML = icon; b.setAttribute("aria-label", "Switch light / dark");
-    b.onclick = () => set(document.documentElement.dataset.theme === "dark" ? "light" : "dark"); const p = t.querySelector(".private"); t.insertBefore(b, p || null); });
+    b.onclick = () => set(document.documentElement.dataset.theme === "dark" ? "light" : "dark"); const p = t.querySelector(".private"); t.insertBefore(b, p || null);
+    const f = document.createElement("button"); f.type = "button"; f.className = "thb srb"; f.innerHTML = mag; f.setAttribute("aria-label", "Find a card");   // (12 Dec, lab improvement 2)
+    f.onclick = findSheet; t.insertBefore(f, b); });
   new MutationObserver(add).observe(document.body, { childList: true, subtree: true }); add();
 })();
