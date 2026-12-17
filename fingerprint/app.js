@@ -313,7 +313,7 @@ async function addCard(id, n) {               // (12 Dec) shared by the add shee
 function addSheet() {
   const sh = $("sheet");
   sh.innerHTML = `<div class="grab"></div><h2 id="s-name">Add a card</h2><input id="addq" class="addq" type="search" placeholder="Name, set or number" autocomplete="off">
-    <div id="addres" class="addres"><p class="foot">Type at least 2 letters.</p></div><p class="foot" style="margin:12px 0 0;font-size:12px">Added here only; HoloTrack's My cards isn't changed.</p>`;
+    <div id="addres" class="addres"><p class="foot">Type at least 2 letters.</p></div><p class="foot" style="margin:12px 0 0;font-size:12px">Added here. It's waiting in HoloTrack's Collection for you to confirm.</p>`;
   sh.classList.add("on"); $("scrim").classList.add("on");
   // (12 Dec, lab bug 1) no scrim.onclick of its own any more: closeSheet() is the one path, and it redraws Collection when a
   // card was added (FP.added) — swipe down, Esc and the scrim all go through it
@@ -881,7 +881,7 @@ async function card(id) {
     const ad = document.createElement("div"); ad.className = "rmwrap";
     ad.innerHTML = `<button class="lnk rmb" id="adb">Add to collection</button>`; $("p-today").appendChild(ad);
     $("adb").onclick = () => { ad.innerHTML = `<span class="addctl"><input type="number" min="1" max="99" value="1" aria-label="Quantity"><button class="btn" id="ady">Add</button></span> <button class="lnk" id="adn">Not now</button>
-      <p class="foot" style="margin:8px 0 0;font-size:12px">Added here only; HoloTrack's My cards isn't changed.</p>`;
+      <p class="foot" style="margin:8px 0 0;font-size:12px">Added here. It's waiting in HoloTrack's Collection for you to confirm.</p>`;
       $("adn").onclick = () => card(id);
       $("ady").onclick = async () => { const b = $("ady"), n = Math.max(1, Math.min(99, +b.previousElementSibling.value || 1)); b.disabled = true; b.textContent = "Adding…";
         try { if (!PREVIEW) await addCard(h.card_id, n); } catch (e) { b.textContent = "Couldn't add"; b.disabled = false; return; }
@@ -891,7 +891,7 @@ async function card(id) {
   const rm = document.createElement("div"); rm.className = "rmwrap";
   rm.innerHTML = `<button class="lnk rmb" id="rmb">Remove from collection</button>`;
   $("p-today").appendChild(rm);
-  $("rmb").onclick = () => { rm.innerHTML = `<p class="foot" style="margin:0 0 8px">Remove ${esc(h.name)} from your collection? It stays in HoloTrack.</p><button class="btn" id="rmy">Remove</button> <button class="lnk" id="rmn">Keep it</button>`;
+  $("rmb").onclick = () => { rm.innerHTML = `<p class="foot" style="margin:0 0 8px">Remove ${esc(h.name)} from your collection?</p><p class="foot" style="margin:0 0 8px;font-size:12px">It will wait in HoloTrack's Collection for you to confirm.</p><button class="btn" id="rmy">Remove</button> <button class="lnk" id="rmn">Keep it</button>`;
     $("rmn").onclick = () => card(id);
     $("rmy").onclick = async () => { const { error } = await sb.from("fp_collection").update({ removed_at: new Date().toISOString(), removed_by: "app" }).eq("card_id", h.card_id);
       if (error) { rm.innerHTML = `<p class="foot">Couldn't remove it. Try again in a moment.</p>`; return; }
